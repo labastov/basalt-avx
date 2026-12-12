@@ -229,7 +229,10 @@ int resident_plan(Context& context) {
     {
         namespace bp = basalt::program;
         namespace cpu = basalt::kernels::cpu;
-        const auto topo = basalt::platform::detect_cpu_topology(true, basalt::platform::CpuAffinity::All);
+        // The topology under the affinity the user gave: the worker count the planner computes below comes from this
+        // list's size, and pool-affinity smt's list is every logical processor, not one per physical core.
+        const auto topo = basalt::platform::detect_cpu_topology(
+            true, o.pool_affinity_given ? o.pool_affinity : basalt::platform::CpuAffinity::All);
         bp::AutoInputs in;
         in.ram_total = basalt::platform::total_physical_memory();
         // the RAM copy is sized from the total RAM (a container's cap lowers it), not the free reading: the page
@@ -279,6 +282,7 @@ int resident_plan(Context& context) {
             gv.pool_affinity = true;
             gv.pool_affinity_value = o.pool_affinity == cpu::PoolAffinity::All    ? bp::AutoAffinity::All
                                      : o.pool_affinity == cpu::PoolAffinity::PCores ? bp::AutoAffinity::PCores
+                                     : o.pool_affinity == cpu::PoolAffinity::Smt    ? bp::AutoAffinity::Smt
                                                                                     : bp::AutoAffinity::Auto;
         }
         if (o.pool_workers_given && o.pool_workers > 0) {
@@ -290,6 +294,7 @@ int resident_plan(Context& context) {
         if (plan.peer_exclusive_src == bp::AutoSource::Auto) o.peer_exclusive = plan.peer_exclusive;
         const cpu::PoolAffinity affinity = plan.pool_affinity == bp::AutoAffinity::All    ? cpu::PoolAffinity::All
                                            : plan.pool_affinity == bp::AutoAffinity::PCores ? cpu::PoolAffinity::PCores
+                                           : plan.pool_affinity == bp::AutoAffinity::Smt    ? cpu::PoolAffinity::Smt
                                                                                             : cpu::PoolAffinity::Auto;
         const std::string line = bp::auto_flags_line(plan);
         if (!line.empty()) {

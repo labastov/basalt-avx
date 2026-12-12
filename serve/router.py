@@ -247,6 +247,12 @@ class Router(RouterStatus):
             for svc in self.services:
                 if name in svc.served_names():
                     return svc
+            # any-name fallback: with exactly one model configured it answers under ANY name, so a client whose
+            # model string is fixed (a Claude Code profile, a script, another tool) needs no per-server edit.
+            # With several configured the name stays meaningful and an unknown one is still the caller's 404.
+            # An empty string is not a name: it stays the caller's 404 (test_an_empty_name_is_not_a_name).
+            if name.strip() and not self.multi and len(self.services) == 1:
+                return self.services[0]
         return None
 
     def shown(self):

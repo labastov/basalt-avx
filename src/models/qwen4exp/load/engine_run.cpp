@@ -305,14 +305,37 @@ int run_engine(Options& o, std::vector<program::GpuCard>& chosen_cards) {
     // **BEFORE ANYTHING ELSE.**  The CPU expert kernel is AVX-512 (VNNI + VBMI), so on a CPU without those features it
     // does not fail - it executes an illegal instruction at some unpredictable token.  Refusing at second zero is the
     // whole point of this check.
-    // ... and nothing runs on a CPU without AVX2: every CPU expert kernel is AVX2 at least (the AVX-512 ones are
-    // chosen above it), and so is ggml-cpu, which the native pack's layout load initializes next.  Refused here, by name, rather than an illegal instruction in the first expert.
+    // ... and an Arm64 CPU without NEON with the dot product has nothing to run: every expert kernel and the ggml
+    // dots need one of them.  Refused here, by name, rather than an illegal instruction in the first expert.
+    // ... an x86-64 CPU's floor is AVX (Strata's STRATA_ISA_FLOOR=avx rung): this is the basalt-avx1 build, for
+    // the AVX-only CPUs (Sandy Bridge through Ivy Bridge Xeons).  There the warning the original basalt prints for
+    // a missing AVX2 is deliberately silent - this build exists for exactly those CPUs, and the ggml dots' AVX rung
+    // (ggml_cpu_dots_generic.c at -mavx), the Q8_K quantizer's 128-bit lanes and the router's AVX1 dot are its
+    // intended path.  A CPU without AVX at all is refused: pre-2011 hardware, and the engine's own AVX1 files would
+    // not run there anyway.  A CPU that has AVX2 or better is warned about instead: this build leaves those CPUs'
+    // faster kernels behind their CPUID probes, so the original basalt is the better engine for them.
     if (!basalt::kernels::cpu::cpu_kernels_ok()) {
-        basalt::log::error("basalt generate", "this CPU (%s) does not support %s, which this engine's "
-                             "CPU expert kernels need",
+        if (basalt::platform::kArm64) {
+            basalt::log::error("basalt generate", "this CPU (%s) does not support %s, which this engine's "
+                                 "CPU expert kernels need",
+                         basalt::kernels::cpu::cpu_name().c_str(), "NEON with the Armv8.2 dot product");
+            return 2;
+        }
+        if (!basalt::kernels::cpu::cpu_avx1_ok()) {
+            basalt::log::error("basalt generate", "this CPU (%s) does not support AVX: this is the basalt-avx1 "
+                                 "build, whose floor is AVX (Sandy Bridge, 2011) - without it no CPU kernel here "
+                                 "runs.  On a virtualized host, check that the hypervisor exposes AVX; for CPUs "
+                                 "without AVX the original basalt's scalar fallbacks are the only option",
+                         basalt::kernels::cpu::cpu_name().c_str());
+            return 2;
+        }
+        // AVX-only: this build's target, and nothing to warn about
+    } else if (basalt::platform::kX86 && basalt::kernels::cpu::cpu_avx2_ok()) {
+        basalt::log::warn("basalt generate", "this CPU (%s) has %s, but this is the basalt-avx1 build (AVX floor): "
+                         "the original basalt runs faster kernels on such a CPU - use it unless you need this "
+                         "build's AVX-only support",
                      basalt::kernels::cpu::cpu_name().c_str(),
-                     basalt::platform::kArm64 ? "NEON with the Armv8.2 dot product" : "AVX2 with FMA and F16C");
-        return 2;
+                     basalt::kernels::cpu::cpu_avx512_ok() ? "AVX-512" : "AVX2");
     }
 
     std::string err;
@@ -482,10 +505,13 @@ int run_engine(Options& o, std::vector<program::GpuCard>& chosen_cards) {
             basalt::log::info("basalt generate", "prompt chunks stream every expert from %lld tokens on (%.1f GB/s link)",
                               (long long) sam, main_link_gbps);
     }
-    if (!dense_pack && basalt::platform::kX86 && !basalt::kernels::cpu::cpu_avx512_ok())
-        basalt::log::warn("basalt generate", "this CPU has no AVX-512: the expert kernels run on %s "
-                             "(multi-token for the i-quant gate/up rows)",
-                     !basalt::kernels::cpu::cpu_avx2_ok() ? "ggml-cpu vec_dot (no AVX2)" : "AVX-2");
+    // basalt-avx1: an AVX-only CPU is this build's target, so the run says so instead of warning about what the CPU
+    // lacks (the original basalt's AVX-512/AVX-2 warnings are gone here; a CPU with AVX2 or better is pointed at
+    // the original basalt by the gate above)
+    if (!dense_pack && basalt::platform::kX86 && basalt::kernels::cpu::cpu_avx1_ok() &&
+        !basalt::kernels::cpu::cpu_avx2_ok())
+        basalt::log::info("basalt generate", "this CPU runs the basalt-avx1 build as intended: the CPU experts use "
+                             "the AVX rung of the ggml dots, the 128-bit Q8_K quantizer and the AVX1 router dot");
 
     context.o = &o;
     context.ppl_base = &ppl_base;

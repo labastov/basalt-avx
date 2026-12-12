@@ -15,6 +15,9 @@ enum class CpuAffinity {
     Auto,      ///< Hybrid: prioritize physical P-cores, then SMT, then E-cores (defaults to P-core count)
     PCores,    ///< Restrict workers strictly to Performance cores and their SMT siblings
     All,       ///< The default: one worker per physical core in the OS's order, without hybrid distinction
+    Smt,       ///< One worker per LOGICAL processor (SMT siblings included), the host core's siblings left out;
+               //  the experiment of putting two workers on each core.  Implemented on Linux (sysfs sibling lists);
+               //  the other platforms fall back to one per physical core.
 };
 
 struct CpuTopology {
