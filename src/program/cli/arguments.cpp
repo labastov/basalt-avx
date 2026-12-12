@@ -96,8 +96,9 @@ std::optional<int> parse_options(int argc, char** argv, CommonOptions& o, const 
             if (v == "auto") o.pool_affinity = basalt::kernels::cpu::PoolAffinity::Auto;
             else if (v == "p-cores" || v == "pcores") o.pool_affinity = basalt::kernels::cpu::PoolAffinity::PCores;
             else if (v == "all") o.pool_affinity = basalt::kernels::cpu::PoolAffinity::All;
+            else if (v == "smt") o.pool_affinity = basalt::kernels::cpu::PoolAffinity::Smt;
             else {
-                basalt::log::error("basalt generate", "unknown --pool-affinity value '%s' (expected auto, p-cores, or all)", v.c_str());
+                basalt::log::error("basalt generate", "unknown --pool-affinity value '%s' (expected auto, p-cores, all, or smt)", v.c_str());
                 return 2;
             }
         }

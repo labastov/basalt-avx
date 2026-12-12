@@ -666,7 +666,8 @@ int check_nvfp4_cpu(const cpu::NativeFmt& f, const std::vector<uint8_t>& blob, i
     for (auto& v : x) v = nd(rng);
     // (1) the dots
     {
-        // x86-64: the AVX2 table always (the engine's floor there), the AVX-512 one where the CPU has it; Arm64: NEON
+        // x86-64: each table where the CPU has its ISA (the engine's floor is AVX, so the AVX2 one is not always
+        // here either); Arm64: NEON
         const ggml_type_traits_cpu* isa[2] = {nullptr, nullptr};
         const char* name[2] = {"avx2", "avx512"};
         if constexpr (basalt::platform::kArm64) {
@@ -674,7 +675,7 @@ int check_nvfp4_cpu(const cpu::NativeFmt& f, const std::vector<uint8_t>& blob, i
             name[0] = "neon";
             name[1] = "(none)";
         } else {
-            isa[0] = ggml_get_type_traits_cpu_avx2(GGML_TYPE_NVFP4);
+            isa[0] = cpu::cpu_avx2_ok() ? ggml_get_type_traits_cpu_avx2(GGML_TYPE_NVFP4) : nullptr;
             isa[1] = cpu::cpu_avx512_ok() ? ggml_get_type_traits_cpu_avx512(GGML_TYPE_NVFP4) : nullptr;
         }
         std::vector<uint8_t> xq(ggml_row_size(GGML_TYPE_Q8_0, H)), hq(ggml_row_size(GGML_TYPE_Q8_0, FF));
@@ -1584,7 +1585,7 @@ int check_mxfp4(int gu, int seed) {
     // (2) the dot itself: several block counts x several rows, both ISA builds, ggml's scalar fallback and a
     // double reference on the dequantized weights and the dequantized Q8_0 activation
     {
-        const ggml_type_traits_cpu* isa[2] = {x86_table(true, GGML_TYPE_MXFP4),
+        const ggml_type_traits_cpu* isa[2] = {cpu::cpu_avx2_ok() ? x86_table(true, GGML_TYPE_MXFP4) : nullptr,
                                               cpu::cpu_avx512_ok() ? x86_table(false, GGML_TYPE_MXFP4) : nullptr};
         const char* isan[2] = {"avx2", "avx512"};
         std::mt19937 rng(500 + seed);

@@ -39,7 +39,8 @@ std::vector<int> physical_cores(bool skip_first, PoolAffinity affinity) {
 
 int auto_pool_workers(int worker_cores, int p_cores, int e_cores, bool hybrid, double cpu_quota, PoolAffinity affinity) {
     int n = worker_cores;
-    if (hybrid && affinity != PoolAffinity::All) {
+    // Smt keeps its whole logical-processor list on a hybrid machine too: it asked for every sibling, P and E alike
+    if (hybrid && affinity != PoolAffinity::All && affinity != PoolAffinity::Smt) {
         // The P-cores but the host's.  The auto affinity adds half the E-cores: they run the expert kernels slower, but a
         // layer's CPU share is split into many small tasks, so each one still shortens it.
         n = std::max(1, p_cores - 1);
@@ -55,10 +56,12 @@ int auto_pool_workers(int worker_cores, int p_cores, int e_cores, bool hybrid, d
 
 int start_pool_workers(int given, bool affinity_given, PoolAffinity affinity) {
     if (given > 0) return given;
-    const CpuTopology topo = detect_cpu_topology(true);
     const PoolAffinity pick = !affinity_given || affinity == PoolAffinity::Auto ? PoolAffinity::Auto
-                              : affinity == PoolAffinity::PCores               ? PoolAffinity::PCores
+                              : affinity == PoolAffinity::PCores                ? PoolAffinity::PCores
+                              : affinity == PoolAffinity::Smt                   ? PoolAffinity::Smt
                                                                                : PoolAffinity::All;
+    // Under the chosen affinity: smt's worker list is every logical processor, and the non-hybrid count is its size
+    const CpuTopology topo = detect_cpu_topology(true, pick);
     return auto_pool_workers((int) topo.worker_cores.size(), topo.p_cores, topo.e_cores, topo.is_hybrid, cgroup_cpu_quota(), pick);
 }
 
@@ -133,6 +136,30 @@ ExpertPool::ExpertPool(int n_workers, PoolAffinity affinity)
     threads_.reserve((size_t) n_);
     for (int i = 0; i < n_; ++i) {
         threads_.emplace_back([this, i] { worker(i); });
+    }
+    // One worker per physical core, PINNED (basalt-avx1; Strata pins its pool the same way).  The count above
+    // promises the OS one worker per physical core, and only affinity makes it so: unpinned, the scheduler is
+    // free to put two workers on one core's SMT siblings while another core idles - the load/store-bandwidth
+    // sharing detect_cpu_topology() exists to avoid (pool.hpp used to leave placement to the OS, and on a
+    // multi-threaded host that shows as two workers sharing a core's execution units).  Worker i takes
+    // worker_cores[i] - one logical processor per physical core, the first sibling of each pair; the first core
+    // stays out of the list (host_core) for the host's spin.  More workers than cores: the extra ones float.
+    // A failed pin only costs locality - the worker keeps running wherever the OS puts it - and
+    // BASALT_POOL_NOPIN=1 leaves the whole step out (profiling, or a container that re-places its threads).
+    if (std::getenv("BASALT_POOL_NOPIN") == nullptr && !topo_.worker_cores.empty()) {
+        int pinned = 0;
+        for (int i = 0; i < n_ && i < (int) topo_.worker_cores.size(); ++i) {
+            const std::vector<int> one{topo_.worker_cores[(size_t) i]};
+            if (basalt::platform::pin_thread_to_cpus(threads_[(size_t) i], one)) ++pinned;
+        }
+        if (pinned < n_)
+            basalt::log::warn("basalt", "expert pool: %d of %d workers pinned to physical cores; the rest float "
+                                 "(the OS places them)",
+                         pinned, n_);
+        else
+            basalt::log::info("basalt", "expert pool: %d workers pinned one per %s, core %d left to the host",
+                         n_, affinity_ == PoolAffinity::Smt ? "logical processor (SMT)" : "physical core",
+                         topo_.host_core);
     }
 }
 

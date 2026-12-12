@@ -10,6 +10,7 @@
 #include "basalt/kernels/cpu/kq_avx2.hpp"
 #include "basalt/kernels/cpu/nvfp4_avx512.hpp"
 #include "basalt/kernels/cpu/nvfp4_avx2.hpp"
+#include "basalt/kernels/cpu/q8k_avx1.hpp"
 #include "basalt/kernels/cpu/mxfp4_avx512.hpp"
 #include "basalt/kernels/cpu/mxfp4_avx2.hpp"
 #include "basalt/kernels/cpu/expert_layout.hpp"
@@ -336,12 +337,22 @@ void quantize_act(int act_type, const float* x, void* dst, int64_t n) {
         return;
     }
     static const bool avx512 = cpu_avx512_ok();
+    static const bool avx2 = cpu_avx2_ok();
+    static const bool avx1 = !avx512 && !avx2 && cpu_avx1_ok();   // the engine's AVX floor: the engine needs AVX
     if (act_type == GGML_TYPE_Q8_K) {   // ggml's reference quantizer is scalar
         if (avx512) {
             quantize_q8_K_avx512(x, dst, n);
             return;
         }
-        quantize_q8_K_avx2(x, dst, n);   // the engine runs on AVX2 CPUs at least
+        if (avx2) {
+            quantize_q8_K_avx2(x, dst, n);
+            return;
+        }
+        if (avx1) {
+            quantize_q8_K_avx1(x, dst, n);   // 128-bit lanes, ggml's bits (q8k_avx1.cpp)
+            return;
+        }
+        traits(act_type)->from_float(x, dst, n);   // the generic build's scalar quantizer (no CPU reaches this now)
         return;
     }
     traits(act_type)->from_float(x, dst, n);

@@ -12,8 +12,8 @@
 
 #include <cstring>
 
-#if !defined(__AVX__)
-#error "kq_avx1.cpp must be compiled with AVX enabled (see the per-source flags in CMakeLists.txt)"
+#if !defined(__AVX__) || defined(__AVX2__) || defined(__FMA__) || defined(__F16C__)
+#error "kq_avx1.cpp must be compiled with AVX and without AVX2, FMA and F16C (see the per-source flags in CMakeLists.txt)"
 #endif
 
 namespace basalt::kernels::cpu {

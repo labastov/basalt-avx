@@ -1,0 +1,25 @@
+{
+ "version": 2,
+ "models": [
+  {
+   "model": "/DISKS/5TB/AI/models/Qwen4-35B-A3B-NVFP4.basalt",
+   "gpu": "0",
+   "max-context": 1048576,
+   "kv": "int8",
+   "vision": "dynamic",
+   "video-max-tokens": 32768,
+   "reasoning-budget-tokens": 40960,
+   "max-running": 2
+  }
+ ],
+ "engine": {
+  "resident-experts": true,
+  "ple-io": "ram",
+  "vram-reserve-mib": 128,
+  "pool-affinity": "smt"
+ },
+ "server": {
+  "host": "0.0.0.0",
+  "port": 8383
+ }
+}

@@ -147,7 +147,11 @@ else()
   # -mno-avx512f keeps the file below EVEX under a global -march=native: there vpdpbssd lands on ymm16+, which
   # only its AVX10.2 form encodes, so the assembler refuses it or emits an instruction AVX-512 CPUs do not run.
   set(_isa_avxvnniint8_flags "-mavx2;-mfma;-mf16c;-mavxvnniint8;-mno-avx512f")
-  set(_isa_avx1_flags "-mavx")
+  # The AVX floor's own feature set (Strata's STRATA_ISA_FLOOR=avx pattern): SSE4.2 + AVX with AVX2, FMA and F16C
+  # explicitly off, so a -march=native build host cannot leak newer code into a file that runs on a Sandy Bridge
+  # Xeon.  SSE4.2 comes with every AVX CPU (they are the same generation), and the run-time probe only reaches these
+  # files behind cpu_avx1_ok().
+  set(_isa_avx1_flags "-msse4.2;-mavx;-mno-avx2;-mno-fma;-mno-f16c")
 endif()
 
 # ---- artifact -------------------------------------------------------
@@ -2528,7 +2532,9 @@ add_library(ggml_quants STATIC src/kernels/cpu/ggml/ggml_quants.c)
 target_include_directories(ggml_quants PUBLIC include PRIVATE src/kernels/cpu/ggml)
 set_target_properties(ggml_quants PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
 # The CPU dot products are built for AVX2 and for AVX-512, each with its own name for the table lookup;
-# ggml_cpu_dispatch.cpp picks one at run time (cpu_avx512_ok / cpu_avx2_ok).
+# ggml_cpu_dispatch.cpp picks one at run time (cpu_avx512_ok / cpu_avx2_ok).  The generic scalar build
+# (ggml_cpu_dots_generic.c, ggml's `_generic` dots from strata-ggml's frozen ggml-cpu) is the last rung: it runs
+# on the bare x86-64 baseline, for the CPUs without AVX2.
 set(_ggml_dots_avx2_flags ${_isa_avx2_flags})
 set(_ggml_dots_avx512_flags ${_isa_avx512_flags})
 foreach(_isa avx2 avx512)
@@ -2541,6 +2547,19 @@ foreach(_isa avx2 avx512)
                              ggml_mxfp8_q8_0_rows=ggml_mxfp8_q8_0_rows_${_isa})
   set_target_properties(ggml_dots_${_isa} PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
 endforeach()
+add_library(ggml_dots_generic OBJECT src/kernels/cpu/ggml/ggml_cpu_dots_generic.c)
+target_include_directories(ggml_dots_generic PRIVATE include src/kernels/cpu/ggml)
+set_target_properties(ggml_dots_generic PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
+# the same generic dots compiled for the AVX floor (Strata's STRATA_ISA_FLOOR=avx rung): -mavx only, no FMA or
+# F16C (the file uses no such intrinsics; a Sandy Bridge CPU may lack FMA), called behind cpu_avx1_ok()
+add_library(ggml_dots_generic_avx OBJECT src/kernels/cpu/ggml/ggml_cpu_dots_generic.c)
+target_include_directories(ggml_dots_generic_avx PRIVATE include src/kernels/cpu/ggml)
+target_compile_options(ggml_dots_generic_avx PRIVATE ${_isa_avx1_flags})
+target_compile_definitions(ggml_dots_generic_avx PRIVATE
+                           ggml_get_type_traits_cpu_generic=ggml_get_type_traits_cpu_generic_avx
+                           ggml_mxfp8_q8_0_prep_generic=ggml_mxfp8_q8_0_prep_generic_avx
+                           ggml_mxfp8_q8_0_rows_generic=ggml_mxfp8_q8_0_rows_generic_avx)
+set_target_properties(ggml_dots_generic_avx PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
 # part of kernels_cpu (the pool calls these and they call its CPU probe: one library, so GNU ld's
 # one-pass static linking has no cycle to resolve)
 target_sources(kernels_cpu PRIVATE src/kernels/cpu/native_expert.cpp src/kernels/cpu/iq_avx512.cpp
@@ -2552,12 +2571,14 @@ target_sources(kernels_cpu PRIVATE src/kernels/cpu/native_expert.cpp src/kernels
                                          src/kernels/cpu/iq_avx2.cpp src/kernels/cpu/iq_avx2_vnni.cpp
                                          src/kernels/cpu/iq1_avx2.cpp src/kernels/cpu/iq1_avx2_vnni.cpp
                                          src/kernels/cpu/kq_avx2.cpp
-                                         src/kernels/cpu/kq_avx1.cpp src/kernels/cpu/ggml/ggml_cpu_dispatch.cpp
+                                         src/kernels/cpu/kq_avx1.cpp src/kernels/cpu/q8k_avx1.cpp
+                                         src/kernels/cpu/ggml/ggml_cpu_dispatch.cpp
                                          src/kernels/cpu/exl3_cpu.cpp src/kernels/cpu/exl3_avx2.cpp
                                          src/kernels/cpu/exl3_avx512.cpp
                                          src/kernels/cpu/stq_pair_cpu.cpp src/kernels/cpu/stq_pair_avx2.cpp
                                          src/kernels/cpu/stq_pair_avx2_vnni.cpp src/kernels/cpu/stq_pair_avx512.cpp
-                                         $<TARGET_OBJECTS:ggml_dots_avx2> $<TARGET_OBJECTS:ggml_dots_avx512>)
+                                         $<TARGET_OBJECTS:ggml_dots_avx2> $<TARGET_OBJECTS:ggml_dots_avx512>
+                                         $<TARGET_OBJECTS:ggml_dots_generic> $<TARGET_OBJECTS:ggml_dots_generic_avx>)
 # the i-quant rows also use BMI2 (pdep/pext for the sign masks; cpu_avx512_ok requires it). MSVC compiles the
 # intrinsics without a switch.
 if(MSVC)
@@ -2584,6 +2605,8 @@ set_source_files_properties(src/kernels/cpu/mxfp4_avx2_vnni.cpp PROPERTIES COMPI
 set_source_files_properties(src/kernels/cpu/kq_avx2.cpp PROPERTIES COMPILE_OPTIONS "${_isa_avx2_flags}")
 # the router lookahead's AVX1 dot (called behind cpu_avx1_ok)
 set_source_files_properties(src/kernels/cpu/kq_avx1.cpp PROPERTIES COMPILE_OPTIONS "${_isa_avx1_flags}")
+# the Q8_K activation quantizer's AVX floor (called behind cpu_avx1_ok && !cpu_avx2_ok)
+set_source_files_properties(src/kernels/cpu/q8k_avx1.cpp PROPERTIES COMPILE_OPTIONS "${_isa_avx1_flags}")
 # the EXL3 experts' AVX2 and AVX-512 rows (called behind cpu_avx2_ok / cpu_avx512_ok)
 set_source_files_properties(src/kernels/cpu/exl3_avx2.cpp PROPERTIES COMPILE_OPTIONS "${_isa_avx2_flags}")
 set_source_files_properties(src/kernels/cpu/exl3_avx512.cpp PROPERTIES COMPILE_OPTIONS "${_isa_avx512_flags}")
@@ -2594,7 +2617,7 @@ target_link_libraries(kernels_cpu PUBLIC ggml_quants)
 if(BASALT_ARM64)
   basalt_arm64_kernels_cpu()   # the NEON kernels in place of the x86 ones (cmake/arm64.cmake)
   # deferred to the end of this file, when every target and test exists: the x86 kernels' own tests are not built
-  cmake_language(DEFER CALL basalt_arm64_disable avx_bench exl3_cpu_parity exl3_gpu_parity stq_pair1_parity iq_avx2_test iq1_avx2_test iq_avx512_test mxfp4_cpu_rows_test nvfp4_cpu_rows_test kq_cpu_rows_test router_dot_parity)
+  cmake_language(DEFER CALL basalt_arm64_disable avx_bench exl3_cpu_parity exl3_gpu_parity stq_pair1_parity iq_avx2_test iq1_avx2_test q8k_avx1_test iq_avx512_test mxfp4_cpu_rows_test nvfp4_cpu_rows_test kq_cpu_rows_test router_dot_parity)
 endif()
 if(BUILD_TESTING)
   # the router lookahead's dot on each rung this CPU has (AVX2, the older CPUs' AVX1) against a double reference
@@ -3034,6 +3057,10 @@ if(BUILD_TESTING)
   add_executable(pool_stress tests/kernels/cpu/pool_stress.cpp)
   target_link_libraries(pool_stress PRIVATE kernels_cpu)
   basalt_cpu_test(NAME pool_stress COMMAND pool_stress 20)
+  # the pool's per-core pinning: every worker on one logical CPU, the set = worker_cores' prefix; NOPIN off
+  add_executable(pool_pin_test tests/kernels/cpu/pool_pin_test.cpp)
+  target_link_libraries(pool_pin_test PRIVATE kernels_cpu platform)
+  basalt_cpu_test(NAME pool_pin_test COMMAND pool_pin_test)
   # one pool driven by several threads at once (the layer split's shared CPU budget); a hang fails it
   add_executable(pool_shared_test tests/kernels/cpu/pool_shared_test.cpp)
   target_link_libraries(pool_shared_test PRIVATE kernels_cpu platform)
@@ -3056,6 +3083,12 @@ if(BUILD_TESTING)
   target_link_libraries(iq1_avx2_test PRIVATE kernels_cpu)
   basalt_cpu_test(NAME iq1_avx2_test COMMAND iq1_avx2_test)
   set_tests_properties(iq1_avx2_test PROPERTIES SKIP_RETURN_CODE 77 LABELS "cpu;avx2")
+  # the Q8_K activation quantizer's AVX floor: ggml's bits against the generic scalar build (and the AVX-2 one where
+  # the CPU has it), plus a scalar-vs-AVX1 bench
+  add_executable(q8k_avx1_test tests/kernels/cpu/q8k_avx1_test.cpp)
+  target_link_libraries(q8k_avx1_test PRIVATE kernels_cpu platform)
+  basalt_cpu_test(NAME q8k_avx1_test COMMAND q8k_avx1_test)
+  set_tests_properties(q8k_avx1_test PROPERTIES SKIP_RETURN_CODE 77 LABELS "cpu;avx1")
   # the AVX-512 i-quant rows: frozen output hashes, token-count independence and a double reference
   add_executable(iq_avx512_test tests/kernels/cpu/iq_avx512_test.cpp)
   target_link_libraries(iq_avx512_test PRIVATE kernels_cpu platform)

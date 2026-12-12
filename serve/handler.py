@@ -1057,7 +1057,7 @@ def make_handler(target: Service | Router):
             """OpenAI's model retrieve (GET /v1/models/{id}): the row the list has for this id, else OpenAI's 404."""
             name = unquote(name).strip("/")
             row = next((m for m in router.models() if m.get("id") == name), None)
-            if row is None:
+            if row is None:   # retrieve stays exact: only the inference endpoints take the any-name fallback
                 return self._json(404, {"error": {"type": "invalid_request_error", "param": None,
                                                   "message": f"The model '{name}' does not exist",
                                                   "code": "model_not_found"}})
