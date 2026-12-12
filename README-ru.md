@@ -2,6 +2,8 @@
 
 [English](README.md) | **Русский**
 
+**Синхронизировано с апстримом:** [basalt v0.7.3](https://github.com/jesdga95/basalt/releases/tag/v0.7.3) (коммит `fc721de`, 2026-12-10).
+
 Форк [basalt](https://github.com/jesdga95/basalt), который работает на x86-64 процессорах **без AVX2** — Xeon Sandy Bridge — Ivy Bridge и виртуальных машинах, у которых гипевизор маскирует AVX2/FMA. Оригинал на таких процессорах отказывается запускаться («does not support AVX2 with FMA
 and F16C»): в релизе basalt остались только AVX2/AVX-512 доты. Этот форк обеспечивает работу на процессорах без поддержки AVX2/AVX-512. В данном форке нижняя граница процессора с поддержкой инструкций — **AVX** (2011 год и новее), такие как:
 - Intel Sandy Bridge и новее (Core 2-го поколения, Xeon E5 v1, E5-2680 v2 Ivy Bridge-EP),
