@@ -28,9 +28,9 @@ documented by upstream: see [README-basalt.md](README-basalt.md) (the original r
   build's purpose.
 - **Pool pinning: which cores the workers use.** Upstream counts physical cores but leaves placement
   to the OS — the scheduler can put two workers on one core's SMT siblings while another core idles.
-  This fork pins every worker to one logical processor per physical core (as the
-  [Strata](https://github.com/Niko1221/Strata) project does), reserving one physical core for the host's
-  own processes.
+  This fork pins every child thread to one logical processor per physical core (as the
+  [Strata](https://github.com/Niko1221/Strata) project does); the placement is the `pool-affinity` key's
+  job (default `"all"`, see below), and one physical core stays reserved for the host's own processes.
 - **`--pool-affinity smt`** (config key `pool-affinity: smt`) — the alternative placement: one child
   thread per *logical* CPU, the SMT set included; one physical core with its children stays reserved for
   the host's own processes.
@@ -52,6 +52,22 @@ pip install -r requirements.txt
 
 Then follow the [upstream quick start](README-basalt.md#quick-start) for the model pack and serving;
 this fork adds one engine option (`pool-affinity`).
+
+### The `pool-affinity` key — how child threads are placed on CPU cores
+
+Set in the config's `engine` section (`"pool-affinity": "..."`) or by the `--pool-affinity` flag; the
+values:
+
+| Value | How child threads are placed |
+| --- | --- |
+| `"all"` | (default) one child thread per physical CPU core; on hybrid Intel processors all cores are treated alike |
+| `"auto"` | for hybrid Intel processors: P-cores first, then their SMT siblings, then half of the E-cores; on ordinary processors the same as `"all"` |
+| `"p-cores"` | only the hybrid processors' P-cores and their SMT siblings; E-cores are not used |
+| `"smt"` | one child thread per *logical* CPU (the SMT set included); one physical core with its children stays reserved for the host |
+
+On CPUs without SMT (and without hybrid cores) `"all"` and `"auto"` coincide. This fork's practical
+choice: `"all"` by default, `"smt"` when two or more streams run on different domains (see "Measured
+results").
 
 ## Measured results
 
