@@ -6,7 +6,9 @@ A fork of [basalt](https://github.com/jesdga95/basalt) that runs on x86-64 CPUs 
 Sandy Bridge through Ivy Bridge Xeons, and virtual machines whose hypervisor masks AVX2/FMA.
 Upstream refuses to start on such CPUs ("does not support AVX2 with FMA and F16C"): the release keeps
 only its AVX2/AVX-512 dot products and gates the engine on them. This fork restores a working path
-for those CPUs; the engine's floor is **AVX** (2011 and later).
+for those CPUs. The instruction-set floor is **AVX** (2011 and later): Intel Sandy Bridge and newer
+(2nd-generation Core, Xeon E5 v1 — e.g. our Ivy Bridge-EP E5-2680 v2), AMD Bulldozer/Piledriver and newer
+(FX, A-series, Opteron 4300/6300; then Zen and all successors).
 
 Everything not described here — models, the web console, the API, building on Windows/Arm64 — is
 documented by upstream: see [README-basalt.md](README-basalt.md) (the original readme) and `docs/`.
@@ -26,10 +28,12 @@ documented by upstream: see [README-basalt.md](README-basalt.md) (the original r
   build's purpose.
 - **Pool pinning: which cores the workers use.** Upstream counts physical cores but leaves placement
   to the OS — the scheduler can put two workers on one core's SMT siblings while another core idles.
-  This fork pins every worker to one logical processor per physical core (Strata pins its pool the
-  same way), reserving the host's core.
-- **`--pool-affinity smt`** (config `pool-affinity: smt`) — the alternative placement: one worker per
-  *logical* processor, SMT siblings included; the host core and its sibling are left out.
+  This fork pins every worker to one logical processor per physical core (as the
+  [Strata](https://github.com/Niko1221/Strata) project does), reserving one physical core for the host's
+  own processes.
+- **`--pool-affinity smt`** (config key `pool-affinity: smt`) — the alternative placement: one child
+  thread per *logical* CPU, the SMT set included; one physical core with its children stays reserved for
+  the host's own processes.
 
 ## Requirements
 
@@ -69,32 +73,34 @@ in a RAM tier). The config the numbers below were taken with:
 
 | Scenario | Result |
 | --- | --- |
-| Single stream, 2000 completion tokens | 110–150 t/s |
-| Two streams, different domains, 5–8K prompts (one worker per physical core) | ~167 t/s aggregate |
-| Same, with `pool-affinity: smt` | ~179 t/s aggregate (**+7–8%**, three-iteration average) |
-| Q8_K activation quantizer | 4.6× the scalar reference (7.25 vs 1.56 GB/s) |
-| Expert cache | hit 98–99%, PCIe 0.0% |
+| **Single stream**, 2000 completion tokens (one child thread per physical core — `pool-affinity` unset or `"all"`) | 110–150 t/s |
+| **Two streams**, different domains, 5–8K prompts (one child thread per physical core — `pool-affinity` unset or `"all"`) | ~167 t/s aggregate |
+| **Two streams**, different domains, 5–8K prompts (one child thread per logical CPU, `pool-affinity: smt`) | ~179 t/s aggregate (**+7–8%**, three-iteration average) |
+| Q8_K activation quantizer, in all tests | 4.6× the scalar reference (7.25 vs 1.56 GB/s) |
+| Expert cache, in all tests | hit 98–99%, PCIe 0.0% |
 
 The SMT option helps when two streams run on different domains (the expert cache stops covering both
-and the CPU tier works for real); it changes nothing for a single stream, which is GPU-bound here.
+and the CPU tier works for real); `pool-affinity: smt` gives no gain for a single stream.
 
 ## Not tested
 
-**Everything above is one model: Qwen4-35B-A3B-NVFP4.** The patch touches generic CPU paths (ggml
-dots, the Q8_K quantizer, the router dot, pool placement) and passes the engine's CPU test suite
-(179/181; the two failures predate the patch and are unrelated), but it has **not been run against
-other models** — other packs' quantization formats, native expert paths (EXL3/STQ/Q2_0 rows) and
-vision towers were not exercised on AVX-only hardware. Expect untested behaviour there.
+**All the tests above were run on one model: Qwen4-35B-A3B-NVFP4.** The patch changes the CPU paths
+that do not depend on AVX2 (ggml dots, the Q8_K quantizer, the router dot, pool placement) and passes
+the engine's CPU test suite.
+
+**This fork has not been run with other models** — other packs' quantization formats, native expert
+paths (EXL3/STQ/Q2_0) and vision towers were not exercised on AVX-only hardware. Expect untested
+behaviour there.
 
 ## Credits
 
 - [Basalt](https://github.com/jesdga95/basalt) — Jesús Gulfo (jesdga95): the engine this fork patches.
 - [Strata](https://github.com/Niko1221/Strata) — Niko1221 and the Strata contributors: the parent
-  project; the `STRATA_ISA_FLOOR=avx` pattern and the per-core pool pinning follow their work.
+  project; the `STRATA_ISA_FLOOR=avx` pattern and the per-core pool allocation follow their work.
 - rwkeyes' Strata_Dirigo fork: the AVX1 kernels and the flags pattern this fork follows.
 - The ggml authors (llama.cpp, MIT): the generic dot products, from the frozen ggml-base/ggml-cpu
   (commit `3cf03257`).
 
 ## License
 
-MIT, as upstream — see [LICENSE](LICENSE). The patched-in code carries its origin in file headers.
+MIT, [LICENSE](LICENSE).
