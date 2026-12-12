@@ -456,6 +456,35 @@ CpuTopology detect_cpu_topology(bool skip_first, CpuAffinity affinity) {
         topo.p_threads = (int) all_cpus.size();
     }
 
+    // Smt (--pool-affinity smt): every logical processor is a worker's place - two workers per physical core, the
+    // experiment of putting SMT siblings to use instead of leaving them idle.  The host core and its siblings are
+    // left out (the host thread is not pinned, and the scheduler then keeps that core's pair for itself and the
+    // infrastructure threads); the pool pins worker i to worker_cores[i] as always.  p_cores/p_threads above stay
+    // the machine's truth for the planner's records.
+    if (affinity == CpuAffinity::Smt) {
+        std::vector<char> host_group;
+        if (skip_first && !owners.empty()) {
+            const int host = owners.front();
+            host_group.assign((size_t) host + 1, 0);
+            host_group[(size_t) host] = 1;
+            for (const auto& id : identities)
+                if (id.cpu == host) {
+                    for (int s : id.siblings) {
+                        if (s < 0) continue;
+                        if ((size_t) s >= host_group.size()) host_group.resize((size_t) s + 1, 0);
+                        host_group[(size_t) s] = 1;
+                    }
+                    break;
+                }
+        }
+        for (const auto& cl : all_cpus) {
+            if (!host_group.empty() && (size_t) cl.cpu < host_group.size() && host_group[(size_t) cl.cpu]) continue;
+            topo.worker_cores.push_back(cl.cpu);
+        }
+        if (skip_first && !owners.empty()) topo.host_core = owners.front();
+        return topo;
+    }
+
     if (affinity == CpuAffinity::All || !topo.is_hybrid) {
         if (topo.is_hybrid)
             std::stable_sort(all_cpus.begin(), all_cpus.end(),

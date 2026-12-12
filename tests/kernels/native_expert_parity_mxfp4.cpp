@@ -172,7 +172,8 @@ int check_mxfp4(int gu, int seed) {
     // double reference on the dequantized weights and the dequantized Q8_0 activation
     {
         const ggml_type_traits_cpu* isa[2] = {
-            basalt::platform::kArm64 ? ggml_get_type_traits_cpu(GGML_TYPE_MXFP4) : x86_table(true, GGML_TYPE_MXFP4),
+            basalt::platform::kArm64 ? ggml_get_type_traits_cpu(GGML_TYPE_MXFP4)
+                                     : (cpu::cpu_avx2_ok() ? x86_table(true, GGML_TYPE_MXFP4) : nullptr),
             (!basalt::platform::kArm64 && cpu::cpu_avx512_ok()) ? x86_table(false, GGML_TYPE_MXFP4) : nullptr};
         const char* isan[2] = {basalt::platform::kArm64 ? "neon" : "avx2", "avx512"};
         std::mt19937 rng(500 + seed);

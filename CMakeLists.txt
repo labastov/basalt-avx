@@ -156,7 +156,11 @@ else()
   # -mno-avx512f keeps the file below EVEX under a global -march=native: there vpdpbssd lands on ymm16+, which
   # only its AVX10.2 form encodes, so the assembler refuses it or emits an instruction AVX-512 CPUs do not run.
   set(_isa_avxvnniint8_flags "-mavx2;-mfma;-mf16c;-mavxvnniint8;-mno-avx512f")
-  set(_isa_avx1_flags "-mavx")
+  # The AVX floor's own feature set (Strata's STRATA_ISA_FLOOR=avx pattern): SSE4.2 + AVX with AVX2, FMA and F16C
+  # explicitly off, so a -march=native build host cannot leak newer code into a file that runs on a Sandy Bridge
+  # Xeon.  SSE4.2 comes with every AVX CPU (they are the same generation), and the run-time probe only reaches these
+  # files behind cpu_avx1_ok().
+  set(_isa_avx1_flags "-msse4.2;-mavx;-mno-avx2;-mno-fma;-mno-f16c")
 endif()
 
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/model_libs.cmake)
