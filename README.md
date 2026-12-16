@@ -45,7 +45,7 @@ Set in the config's `engine` section (`"pool-affinity": "..."`) or by the `--poo
 
 On CPUs without SMT (and without hybrid cores) `"all"` and `"auto"` coincide. This fork's practical choice: `"all"` by default, `"smt"` when two or more streams run on different domains (see "Measured results").
 
-## Measured results
+## Measured results (basalt v0.7.3, 2026-12-11)
 
 The machine:
 - **2× Intel Xeon E5-2680 v2** (Ivy Bridge-EP: AVX, no AVX2, FMA masked by the hypervisor),
@@ -77,6 +77,19 @@ The config the numbers below were taken with:
 | Expert cache, in all tests | hit 98–99%, PCIe 0.0% |
 
 The SMT option helps when two streams run on different domains (the expert cache stops covering both and the CPU tier works for real); `pool-affinity: smt` gives no gain for a single stream.
+
+## Measured results on basalt v0.8.0 (2026-12-16)
+
+The same machine and the same protocol as above; the config is the one above with `pool-affinity: smt`.
+
+| Scenario | Result |
+| --- | --- |
+| **Single stream**, 2000 completion tokens | 112–166 t/s (runs 112 / 166 / 153; v0.7.3 was 117–150) |
+| **Two streams**, different domains, 5–8K prompts (`pool-affinity: smt`) | 166–179 t/s aggregate, ~171 average (v0.7.3: ~179 average — equal within the dflash2 acceptance spread: 28–58% here against 43–62% there) |
+| Expert cache, in all tests | hit 98.6–99.4%, PCIe 0.0% |
+
+Single stream is ~+8% over v0.7.3 (0.8.0 speeds Qwen4-35B-A3B's verify windows); the two-stream
+aggregate is equal within the drafter-acceptance variance.
 
 ## Not tested
 
