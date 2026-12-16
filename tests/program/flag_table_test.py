@@ -38,8 +38,8 @@ CASES = [
     ("-", ["--ram-reserve-mib", "9999999999999"], 2, "--ram-reserve-mib needs a nonnegative integer within range"),
     ("-", ["--grammar", "on"], None, "grammar=true"),                                 # one of the flag's words
     ("-", ["--grammar", "maybe"], 2, "--grammar: on or off"),
-    ("-", ["--pool-affinity", "cores"], 2, "basalt generate: error: unknown --pool-affinity value 'cores' (expected auto, p-cores, or all)"),
-    ("-", ["--pool-affinity", "pcores"], 2, "unknown --pool-affinity value 'pcores' (expected auto, p-cores, or all)"),
+    ("-", ["--pool-affinity", "cores"], 2, "basalt generate: error: unknown --pool-affinity value 'cores' (expected auto, p-cores, all, or smt)"),
+    ("-", ["--pool-affinity", "pcores"], 2, "unknown --pool-affinity value 'pcores' (expected auto, p-cores, all, or smt)"),
     ("-", ["--pool-affinity", "p-cores"], None, "pool_affinity=1"),
     ("-", ["--kv-pool", "full"], None, "kv_floor=-1"),
     ("-", ["--kv-pool", "off"], 2, "--kv-pool: on, full or a count of tokens (300000, 300k, 1M: k is x1000, M is x1000000)"),
