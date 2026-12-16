@@ -4,15 +4,13 @@
 
 **Synced with upstream:** [basalt v0.8.0](https://github.com/jesdga95/basalt/releases/tag/v0.8.0) (commit `bb70ebecd`, 2026-12-15).
 
-The branches of this repository are synchronised with basalt's version numbers: the working code
-of basalt v0.7.3 lives in the [`v0.7.3`](../../tree/v0.7.3) branch of this repository, and the
-[`v0.8.0`](../../tree/v0.8.0) branch is the current main one.
-
 A fork of [basalt](https://github.com/jesdga95/basalt) that runs on x86-64 CPUs **without AVX2** — Xeon Sandy Bridge — Ivy Bridge and virtual machines whose hypervisor masks AVX2/FMA. The original refuses to start on such CPUs ("does not support AVX2 with FMA and F16C"): the basalt release keeps only its AVX2/AVX-512 dots. This fork makes those CPUs work. The instruction-set floor in this fork is **AVX** (2011 and newer), such as:
 - Intel Sandy Bridge and newer (2nd-generation Core, Xeon E5 v1, E5-2680 v2 Ivy Bridge-EP),
 - AMD Bulldozer/Piledriver and newer (FX, A-series, Opteron 4300/6300; then Zen and all successors).
 
 Everything not described in this file — models, the web console, the API, building on Windows/Arm64 — is documented in the basalt project's files: see [README-basalt.md](README-basalt.md) (the original readme) and `docs/` there.
+
+The branches of this project are synchronised with the basalt project's version numbers: the working code of v0.7.3 lives in the [`v0.7.3`](../../tree/v0.7.3) branch of this project; the [`v0.8.0`](../../tree/v0.8.0) branch is the current main one.
 
 ## What was done in this fork
 
@@ -25,7 +23,7 @@ Everything not described in this file — models, the web console, the API, buil
 
 ## Requirements
 
-Same as upstream (NVIDIA Blackwell GPU, CUDA 13, CMake 3.24+, GCC 13+, Python 3.12+ — [the original readme](README-basalt.md#requirements)), with one change in the CPU requirements: this build needs **AVX** instead of AVX2. A CPU with AVX2/AVX-512 will also run it, but will print a warning to use the original basalt.
+The same as in the basalt project (NVIDIA Blackwell GPU, CUDA 13, CMake 3.24+, GCC 13+, Python 3.12+ — [the original readme](README-basalt.md#requirements)), with one change in the CPU requirements: this build needs **AVX** instead of AVX2. A CPU with AVX2/AVX-512 will also run it, but will print a warning to use the original basalt.
 
 ## Quick start
 
@@ -34,7 +32,7 @@ git clone https://github.com/labastov/basalt-avx && cd basalt-avx
 cmake --workflow --preset release       # every model: bin/basalt and .venv (uv is fetched when missing)
 ```
 
-Then follow the [upstream quick start](README-basalt.md#quick-start) (the model pack and serving); this fork adds one engine option (`pool-affinity`).
+Then follow the [upstream quick start](README-basalt.md#quick-start) (the model pack and serving). This fork adds one engine option (`pool-affinity`).
 
 ### The `pool-affinity` key — how child threads are placed on CPU cores
 
@@ -82,11 +80,10 @@ The config the numbers were taken with:
 | Expert cache, in all tests | hit 98–99%, PCIe 0.0% | hit 98.6–99.4%, PCIe 0.0% |
 | Q8_K activation quantizer | 4.6× the scalar reference | the same code, unchanged |
 
-Reading: the single stream is ~+8–11% on v0.8.0 (0.8.0 speeds Qwen4-35B-A3B's verify windows); the
-two-stream aggregate is equal within the drafter-acceptance spread (lower on 0.8.0 for these prompts,
-so fewer drafts land, while per-stream decode does not regress). The SMT option helps when two
-streams run on different domains (the expert cache stops covering both and the CPU tier works for
-real); it gives no gain for a single stream.
+Conclusions and tables:
+- single stream on v0.8.0 ~+8–11% (0.8.0 sped up Qwen4-35B-A3B's verify windows);
+- the two-stream aggregate is equal within the drafter-acceptance spread (on 0.8.0 it is lower for these prompts — fewer accepted drafts, while the per-stream speed did not regress).
+- the SMT option helps when two streams run on different domains (the expert cache stops covering both and the CPU tier works for real); it gives no gain for a single stream.
 
 The detailed v0.7.3-era readme, with its own tables: [README-v0.7.3.md](README-v0.7.3.md).
 
