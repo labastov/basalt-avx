@@ -45,7 +45,7 @@ Set in the config's `engine` section (`"pool-affinity": "..."`) or by the `--poo
 
 On CPUs without SMT (and without hybrid cores) `"all"` and `"auto"` coincide. This fork's practical choice: `"all"` by default, `"smt"` when two or more streams run on different domains (see "Measured results").
 
-## Measured results (basalt v0.7.3, 2026-12-11)
+## Measured results
 
 The machine:
 - **2× Intel Xeon E5-2680 v2** (Ivy Bridge-EP: AVX, no AVX2, FMA masked by the hypervisor),
@@ -54,7 +54,7 @@ The machine:
 - **Linux** Ubuntu 26.04.
 - Model: **Qwen4-35B-A3B-NVFP4** (.basalt, 33 GiB, experts in a RAM tier).
 
-The config the numbers below were taken with:
+The config the numbers were taken with:
 
 ```json
 {
@@ -68,28 +68,23 @@ The config the numbers below were taken with:
 }
 ```
 
-| Scenario | Result |
-| -------- | ------ |
-| **Single stream**, 2000 completion tokens (one child thread per physical core — `pool-affinity` unset or `"all"`) | 110–150 t/s |
-| **Two streams**, different domains, 5–8K prompts (one child thread per physical core — `pool-affinity` unset or `"all"`) | ~167 t/s aggregate |
-| **Two streams**, different domains, 5–8K prompts (one child thread per logical CPU, `pool-affinity: smt`) | ~179 t/s aggregate (**+7–8%**, three-iteration average) |
-| Q8_K activation quantizer, in all tests | 4.6× the scalar reference (7.25 vs 1.56 GB/s) |
-| Expert cache, in all tests | hit 98–99%, PCIe 0.0% |
+### basalt v0.7.3 (2026-12-11) vs v0.8.0 (2026-12-16), the same machine and protocol
 
-The SMT option helps when two streams run on different domains (the expert cache stops covering both and the CPU tier works for real); `pool-affinity: smt` gives no gain for a single stream.
+| Scenario | v0.7.3 | v0.8.0 |
+| --- | --- | --- |
+| **Single stream**, 2000 completion tokens | 110–150 t/s (runs 117 / 131 / 150) | **112–166 t/s** (runs 112 / 166 / 153) |
+| **Two streams**, different domains, 5–8K prompts (`pool-affinity: smt`) | ~179 t/s aggregate (162.3 / 194.0 / 180.4) | ~171 t/s aggregate (167.2 / 166.4 / 178.7) |
+| dflash2 draft acceptance (two streams) | 43–62% | 28–58% |
+| Expert cache, in all tests | hit 98–99%, PCIe 0.0% | hit 98.6–99.4%, PCIe 0.0% |
+| Q8_K activation quantizer | 4.6× the scalar reference | the same code, unchanged |
 
-## Measured results on basalt v0.8.0 (2026-12-16)
+Reading: the single stream is ~+8–11% on v0.8.0 (0.8.0 speeds Qwen4-35B-A3B's verify windows); the
+two-stream aggregate is equal within the drafter-acceptance spread (lower on 0.8.0 for these prompts,
+so fewer drafts land, while per-stream decode does not regress). The SMT option helps when two
+streams run on different domains (the expert cache stops covering both and the CPU tier works for
+real); it gives no gain for a single stream.
 
-The same machine and the same protocol as above; the config is the one above with `pool-affinity: smt`.
-
-| Scenario | Result |
-| --- | --- |
-| **Single stream**, 2000 completion tokens | 112–166 t/s (runs 112 / 166 / 153; v0.7.3 was 117–150) |
-| **Two streams**, different domains, 5–8K prompts (`pool-affinity: smt`) | 166–179 t/s aggregate, ~171 average (v0.7.3: ~179 average — equal within the dflash2 acceptance spread: 28–58% here against 43–62% there) |
-| Expert cache, in all tests | hit 98.6–99.4%, PCIe 0.0% |
-
-Single stream is ~+8% over v0.7.3 (0.8.0 speeds Qwen4-35B-A3B's verify windows); the two-stream
-aggregate is equal within the drafter-acceptance variance.
+The detailed v0.7.3-era readme, with its own tables: [README-v0.7.3.md](README-v0.7.3.md).
 
 ## Not tested
 
