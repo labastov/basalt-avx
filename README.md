@@ -4,6 +4,10 @@
 
 **Synced with upstream:** [basalt v0.8.0](https://github.com/jesdga95/basalt/releases/tag/v0.8.0) (commit `bb70ebecd`, 2026-12-15).
 
+The branches of this repository are synchronised with basalt's version numbers: the working code
+of basalt v0.7.3 lives in the [`v0.7.3`](../../tree/v0.7.3) branch of this repository, and the
+[`v0.8.0`](../../tree/v0.8.0) branch is the current main one.
+
 A fork of [basalt](https://github.com/jesdga95/basalt) that runs on x86-64 CPUs **without AVX2** — Xeon Sandy Bridge — Ivy Bridge and virtual machines whose hypervisor masks AVX2/FMA. The original refuses to start on such CPUs ("does not support AVX2 with FMA and F16C"): the basalt release keeps only its AVX2/AVX-512 dots. This fork makes those CPUs work. The instruction-set floor in this fork is **AVX** (2011 and newer), such as:
 - Intel Sandy Bridge and newer (2nd-generation Core, Xeon E5 v1, E5-2680 v2 Ivy Bridge-EP),
 - AMD Bulldozer/Piledriver and newer (FX, A-series, Opteron 4300/6300; then Zen and all successors).
