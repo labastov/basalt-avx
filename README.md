@@ -2,7 +2,7 @@
 
 **English** | [Русский](README-ru.md)
 
-**Synced with upstream:** [basalt v0.8.0](https://github.com/jesdga95/basalt/releases/tag/v0.8.0) (commit `bb70ebecd`, 2026-12-15).
+**Synced with upstream:** [basalt v0.9.0](https://github.com/jesdga95/basalt/releases/tag/v0.9.0) (commit `e013a79b3`, 2026-12-18).
 
 A fork of [basalt](https://github.com/jesdga95/basalt) that runs on x86-64 CPUs **without AVX2** — Xeon Sandy Bridge — Ivy Bridge and virtual machines whose hypervisor masks AVX2/FMA. The original refuses to start on such CPUs ("does not support AVX2 with FMA and F16C"): the basalt release keeps only its AVX2/AVX-512 dots. This fork makes those CPUs work. The instruction-set floor in this fork is **AVX** (2011 and newer), such as:
 - Intel Sandy Bridge and newer (2nd-generation Core, Xeon E5 v1, E5-2680 v2 Ivy Bridge-EP),
@@ -19,40 +19,145 @@ Everything not described in this file — models, the web console, the API, buil
 - **Binding the CPU core pool to child threads.** The original counts physical cores but leaves child-thread placement to the OS scheduler — which can put two threads on one physical core's SMT siblings while others idle. This fork can bind every child thread to one logical processor of a physical core (as the [Strata](https://github.com/Niko1221/Strata) project does); the placement is the `pool-affinity` key's job (default `"all"`, see below), and one physical CPU core stays reserved for the host's own processes.
 - **`--pool-affinity smt`** (config key `pool-affinity: smt`) — the alternative placement: one child thread per *logical* CPU, the SMT set included; one physical core with its children stays reserved for the host's own processes.
 
+- **Generic CPU build for the vision encoder** (`src/vision/gemm_cpu_generic.cpp`): upstream compiles the vision GEMM unconditionally under AVX2+FMA with no run-time check, so on a CPU without AVX2 the image path died with SIGILL. This fork renames upstream's entries to `*_avx2` and adds a run-time dispatch (`cpu_has_avx2()`) with a scalar fallback that is bit-exact with upstream's 8-lane FMA order.
+- **`adapter_builtin_test` updated for Mistral 5 Nano.** Upstream v0.9.0 added the model but not its test coverage (registration count and the docs kv-row map), so the test failed on a clean upstream tree too. Fixed here; worth reporting upstream.
+
 ## Requirements
 
 Same as upstream (NVIDIA Blackwell GPU, CUDA 13, CMake 3.24+, GCC 13+, Python 3.12+ — [the original readme](README-basalt.md#requirements)), with one change in the CPU requirements: this build needs **AVX** instead of AVX2. A CPU with AVX2/AVX-512 will also run it, but will print a warning to use the original basalt.
 
 ## Quick start
 
+Every command, from clone to the first answer. The model pack and the settings format are upstream's — this section only restates them for this fork's branches:
+
 ```sh
 git clone https://github.com/labastov/basalt-avx && cd basalt-avx
-cmake --workflow --preset release       # every model: bin/basalt and .venv (uv is fetched when missing)
+git checkout v0.9.0                     # the tag synced with upstream; main tracks the latest sync
 ```
 
-Then follow the [upstream quick start](README-basalt.md#quick-start) (the model pack and serving); this fork adds one engine option (`pool-affinity`).
+Build — every model, the binary at `bin/basalt`, and the server's `.venv` (uv is fetched when missing):
+
+```sh
+cmake --workflow --preset release
+```
+
+Only some models (faster build), e.g. just Qwen4:
+
+```sh
+cmake --preset release -DBASALT_MODELS=qwen4exp
+cmake --build --preset release
+```
+
+Check the machine and the binary, then the tests:
+
+```sh
+bin/basalt --version
+bin/basalt doctor                       # names each missing piece (driver, GPU, cuBLAS, Python) with its fix
+ctest --test-dir build --output-on-failure   # optional; AVX-only hosts fail the GPU-labelled tests without a free card
+```
+
+Download the model pack (Qwen4 NVFP4; others under [docs/models](docs/models/)):
+
+```sh
+uv tool run --from huggingface-hub hf download jesdga/Qwen4-35B-A3B-Basalt Qwen4-35B-A3B-NVFP4.basalt --local-dir models
+```
+
+Settings — `basalt_config.json`; the fork's addition is the `pool-affinity` key (see below):
+
+```json
+{
+  "version": 2,
+  "models": [{ "model": "models/Qwen4-35B-A3B-NVFP4.basalt", "alias": "qwen4", "gpu": 0, "kv": "int8", "max-context": 8192 }],
+  "engine": { "pool-affinity": "smt" },
+  "server": { "port": 8080 }
+}
+```
+
+Run and send the first message:
+
+```sh
+bin/basalt serve --config basalt_config.json
+curl -sS http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model":"qwen4","messages":[{"role":"user","content":"Reply with the word ready."}],"max_tokens":32,"reasoning_effort":"none"}'
+```
 
 ### The `pool-affinity` key — how child threads are placed on CPU cores
 
 Set in the config's `engine` section (`"pool-affinity": "..."`) or by the `--pool-affinity` flag; the values:
 
-| Value    | How child threads are placed |
-| -------- | ---------------------------- |
-| `"all"`     | (default) one child thread per physical CPU core; on hybrid Intel processors all cores are treated alike |
+| Value       | How child threads are placed                                                                                                              |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `"all"`     | (default) one child thread per physical CPU core; on hybrid Intel processors all cores are treated alike                                  |
 | `"auto"`    | for hybrid Intel processors: P-cores first, then their SMT siblings, then half of the E-cores; on ordinary processors the same as `"all"` |
-| `"p-cores"` | only the hybrid processors' P-cores and their SMT siblings; E-cores are not used |
-| `"smt"`     | one child thread per *logical* CPU (the SMT set included); one physical core with its children stays reserved for the host |
+| `"p-cores"` | only the hybrid processors' P-cores and their SMT siblings; E-cores are not used                                                          |
+| `"smt"`     | one child thread per *logical* CPU (the SMT set included); one physical core with its children stays reserved for the host                |
 
 On CPUs without SMT (and without hybrid cores) `"all"` and `"auto"` coincide. This fork's practical choice: `"all"` by default, `"smt"` when two or more streams run on different domains (see "Measured results").
 
-## Measured results (basalt v0.7.3, 2026-12-11)
+## Measured results
 
-The machine:
-- **2× Intel Xeon E5-2680 v2** (Ivy Bridge-EP: AVX, no AVX2, FMA masked by the hypervisor),
+The machine used in all the tests below:
+- **2× Intel Xeon E5-2680 v2** (Ivy Bridge-EP: AVX present, no AVX2, FMA masked by the hypervisor),
 - **RTX 5060 Ti 16 GiB**,
 - **125 GiB RAM**,
 - **Linux** Ubuntu 26.04.
 - Model: **Qwen4-35B-A3B-NVFP4** (.basalt, 33 GiB, experts in a RAM tier).
+
+### basalt v0.9.0 (2026-12-19): the long-context series
+
+The same synthetic prompts as the 0.8.0 table (seeded word soup, one request at a time, 10 s between requests), now ten rounds of all five sizes in steady state. Each cell is the mean of ten measurements, the range in brackets:
+
+| Prompt (tokens) | prefill t/s      | decode t/s        | expert hit        |
+| --------------- | ---------------- | ----------------- | ----------------- |
+| 120K            | 7962 (6900–8529) | 97.2 (40.1–108.5) | 98.5% (97.4–98.9) |
+| 311K            | 8568 (8561–8579) | 89.6 (84.2–93.9)  | 98.1% (97.7–98.4) |
+| 491K            | 7839 (7834–7847) | 59.6 (22.9–66.4)  | 95.7% (89.2–96.9) |
+| 631K            | 6421 (6358–6495) | 49.0 (46.8–56.1)  | 94.6% (93.6–95.7) |
+| 950K            | 606 (602–613)    | 9.2 (8.7–9.6)     | 77.8% (73.4–80.4) |
+
+Decode is timed over 512-token answers so every point is a real sample, not a 14-token stub. Against the v0.8.0 single-shot numbers: 631K decode rose from 16.7 to 49.0 t/s and its expert hit from 66.3% to 94.6% — v0.9.0 keeps the whole expert tier page-locked in RAM (the 45% cap was Windows-only and no longer applies on native Linux), so long prompts stop evicting the expert cache. The 950K regime stays impractical in steady state (prefill ~606 t/s, ~27 min a read) — the same conclusion the 0.8.0 measurements reached; a one-off 5882 t/s reading on a freshly restarted engine does not survive repetition. The working ceiling remains around 768K (631K tokens actual): 49 t/s decode at 94.6% hit.
+
+### basalt v0.8.0 (2026-12-16)
+
+The same hardware and the same protocol (three runs) as above; the config is the one above with `pool-affinity: smt`.
+
+| Scenario                                                                | Result                                                                                                                                    |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **Single stream**, 2000 completion tokens                               | 112–166 t/s (runs 112 / 166 / 153; v0.7.3 was 117–150)                                                                                    |
+| **Two streams**, different domains, 5–8K prompts (`pool-affinity: smt`) | 166–179 t/s aggregate, ~171 average (v0.7.3: ~179 average — equal within the dflash2 acceptance spread: 28–58% here against 43–62% there) |
+| Expert cache, in all tests                                              | hit 98.6–99.4%, PCIe 0.0%                                                                                                                 |
+
+Single stream is ~+8% over v0.7.3 (0.8.0 speeds Qwen4-35B-A3B's verify windows); the two-stream
+aggregate is equal within the drafter-acceptance variance.
+
+#### Long contexts: the KV cache format v0.8.0 (2026-12-18)
+
+On this machine the decode speed collapses on long contexts (100–600K tokens): the conversation's KV cache pushes the expert cache out of VRAM, the expert hit falls from 95–99% to 50–87%, and the experts stream instead of hitting.
+
+##### The fix:
+- changing the KV format: `"kv": "nvfp4"` in the model entry (7.0 KB a token against int8's 11.8; the KV ceiling grows from 979,712 to 1,633,792 cells)
+- setting `"vram-reserve-mib": 64`. The cost is small and documented upstream: about +0.004 to +0.008 KLD against int8 (suite v2).
+
+##### The measurements
+The same synthetic prompts, measured the same way (thinking-token timing, one request at a time) before and after the switch:
+
+| Prompt (tokens) | int8: prefill / decode / hit | **nvfp4: prefill / decode / hit** |
+| --------------- | ---------------------------- | --------------------------------- |
+| 120K            | 3420 t/s / 3.1 t/s / 86.6%   | **4951 / 4.0 / 92.8%**            |
+| 311K            | 5618 / 25.5 / 82.9%          | **6672 / 49.8 / 91.6%**           |
+| 491K            | —                            | **7862 / 29.8 / 81.3%**           |
+| 631K            | 3456 / noisy / 50–62%        | **6549 / 16.7 / 66.3%**           |
+
+The two-stream aggregate on real conversations improves the same way: a live 557K-token session decoded 4.8 t/s (hit 51.2%) on int8 and 22.7 t/s (hit 76.9%) after the switch. The ~950K regime stays impractical in both formats (prefill ~800 t/s, hit ~51%): the working ceiling remains around 768K — `max-context: 786432` refuses the pathological reads with honest numbers instead.
+
+The config the long-context numbers were taken with (the rest as in the block above):
+
+```json
+"models": [{ ..., "kv": "nvfp4", ... }],
+"engine": { ..., "vram-reserve-mib": 64, ... }
+```
+
+### basalt v0.7.3 (2026-12-11)
 
 The config the numbers below were taken with:
 
@@ -68,28 +173,16 @@ The config the numbers below were taken with:
 }
 ```
 
-| Scenario | Result |
-| -------- | ------ |
-| **Single stream**, 2000 completion tokens (one child thread per physical core — `pool-affinity` unset or `"all"`) | 110–150 t/s |
-| **Two streams**, different domains, 5–8K prompts (one child thread per physical core — `pool-affinity` unset or `"all"`) | ~167 t/s aggregate |
-| **Two streams**, different domains, 5–8K prompts (one child thread per logical CPU, `pool-affinity: smt`) | ~179 t/s aggregate (**+7–8%**, three-iteration average) |
-| Q8_K activation quantizer, in all tests | 4.6× the scalar reference (7.25 vs 1.56 GB/s) |
-| Expert cache, in all tests | hit 98–99%, PCIe 0.0% |
+| Scenario                                                                                                                 | Result                                                  |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| **Single stream**, 2000 completion tokens (one child thread per physical core, `pool-affinity: all`)        | 110–150 t/s                                             |
+| **Two streams**, different domains, 5–8K prompts (one child thread per physical core, `pool-affinity: all`) | ~167 t/s aggregate                                      |
+| **Two streams**, different domains, 5–8K prompts (one child thread per logical CPU, `pool-affinity: smt`)                | ~179 t/s aggregate (**+7–8%**, three-iteration average) |
+| Q8_K activation quantizer, in all tests                                                                                  | 4.6× the scalar reference (7.25 vs 1.56 GB/s)           |
+| Expert cache, in all tests                                                                                               | hit 98–99%, PCIe 0.0%                                   |
 
 The SMT option helps when two streams run on different domains (the expert cache stops covering both and the CPU tier works for real); `pool-affinity: smt` gives no gain for a single stream.
 
-## Measured results on basalt v0.8.0 (2026-12-16)
-
-The same machine and the same protocol as above; the config is the one above with `pool-affinity: smt`.
-
-| Scenario | Result |
-| --- | --- |
-| **Single stream**, 2000 completion tokens | 112–166 t/s (runs 112 / 166 / 153; v0.7.3 was 117–150) |
-| **Two streams**, different domains, 5–8K prompts (`pool-affinity: smt`) | 166–179 t/s aggregate, ~171 average (v0.7.3: ~179 average — equal within the dflash2 acceptance spread: 28–58% here against 43–62% there) |
-| Expert cache, in all tests | hit 98.6–99.4%, PCIe 0.0% |
-
-Single stream is ~+8% over v0.7.3 (0.8.0 speeds Qwen4-35B-A3B's verify windows); the two-stream
-aggregate is equal within the drafter-acceptance variance.
 
 ## Not tested
 
