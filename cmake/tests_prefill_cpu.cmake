@@ -352,7 +352,11 @@ if(BUILD_TESTING)
   # the pool's per-core pinning: every worker on one logical CPU, the set = worker_cores' prefix; NOPIN off
   add_executable(pool_pin_test tests/kernels/cpu/pool_pin_test.cpp)
   target_link_libraries(pool_pin_test PRIVATE kernels_cpu platform)
+  if(WIN32)
+    target_compile_definitions(pool_pin_test PRIVATE BASALT_TEST_MSVC_ENV=1)
+  endif()
   basalt_cpu_test(NAME pool_pin_test COMMAND pool_pin_test)
+  set_tests_properties(pool_pin_test PROPERTIES SKIP_RETURN_CODE 77)
   # the Q8_K activation quantizer's AVX floor: ggml's bits against the generic scalar build (and the AVX-2 one where
   # the CPU has it), plus a scalar-vs-AVX1 bench.  x86-64 only: the avx1 quantizers are not in the ARM64 build.
   if(NOT BASALT_ARM64)

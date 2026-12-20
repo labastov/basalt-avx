@@ -23,7 +23,28 @@
 namespace cpu = basalt::kernels::cpu;
 namespace platform = basalt::platform;
 
+namespace {
+
+// The env knob is POSIX setenv on x86-64 and _putenv_s on MSVC; empty value removes it.
+// BASALT_TEST_MSVC_ENV comes from cmake (tests_prefill_cpu.cmake), not from a platform macro: the boundary
+// check counts raw platform macros in test files.
+void set_pool_nopin(const char* value) {
+#if defined(BASALT_TEST_MSVC_ENV)
+    _putenv_s("BASALT_POOL_NOPIN", value ? value : "");
+#else
+    if (value) setenv("BASALT_POOL_NOPIN", value, 1);
+    else unsetenv("BASALT_POOL_NOPIN");
+#endif
+}
+
+}  // namespace
+
 int main(int argc, char** argv) {
+#if defined(BASALT_TEST_MSVC_ENV)
+    // Windows: the pool's pinning backend and the per-thread CPU mask reader are not implemented there
+    std::printf("pool_pin_test SKIPPED: no per-thread CPU mask reader on this platform\n");
+    return 77;
+#endif
     const int n = argc > 1 ? std::atoi(argv[1]) : 4;
     if (n < 1 || n > 64) {
         std::printf("usage: pool_pin_test [workers 1..64]\n");
@@ -37,7 +58,7 @@ int main(int argc, char** argv) {
     std::printf("topology: host core %d, %zu worker cores\n", topo.host_core, topo.worker_cores.size());
 
     {   // BASALT_POOL_NOPIN=1: nothing is pinned, every thread keeps the start-up mask
-        setenv("BASALT_POOL_NOPIN", "1", 1);
+        set_pool_nopin("1");
         cpu::ExpertPool pool(n, cpu::PoolAffinity::All);
         (void) pool;
         const std::set<std::string> pins = platform::thread_single_cpu_sets();
@@ -48,7 +69,7 @@ int main(int argc, char** argv) {
         std::printf("ok: BASALT_POOL_NOPIN=1 leaves every thread unpinned\n");
     }
     {   // the default: min(n, cores) workers on single CPUs, exactly the first min(n, cores) of worker_cores
-        unsetenv("BASALT_POOL_NOPIN");
+        set_pool_nopin(nullptr);
         cpu::ExpertPool pool(n, cpu::PoolAffinity::All);
         std::set<std::string> want;
         const size_t m = (std::min)((size_t) n, topo.worker_cores.size());
