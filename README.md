@@ -121,6 +121,17 @@ Each cell is the mean of ten measurements, the range in brackets:
 | 631K            | 16367 (15065–16570) | 242.1 (173.1–268.9) | 100.0% (100.0–100.0) |
 | 950K            | 1916 (1451–2070)    | 181.5 (157.1–194.0) | 99.7% (98.4–100.0)  |
 
+Control run, same engine, one card (2026-12-20, five rounds): to separate the engine change from the hardware one, v0.10.0 was re-measured on the v0.9.0 setup — a single RTX 5060 Ti, `kv: nvfp4`, no peer card:
+
+| Prompt (tokens) | prefill t/s       | decode t/s        | expert hit        |
+| --------------- | ----------------- | ----------------- | ----------------- |
+| 120K            | 8455 (6477–9129)   | 76.3 (60.7–104.9) | 99.0% (98.3–99.5)  |
+| 311K            | 8604 (8585–8613)   | 97.3 (93.2–104.1) | 98.6% (98.4–98.8)  |
+| 491K            | 7890 (7881–7898)   | 59.8 (15.9–71.9)  | 94.4% (81.2–98.3)  |
+| 631K            | 6532 (6518–6566)   | 39.8 (12.2–61.2)  | 87.8% (72.5–97.9)  |
+
+Against the v0.9.0 single-card table (same card, same kv), the engine change is within noise: prefill differs by ≤2% everywhere except 120K (+6%, its five-round spread is wide), decode moves both ways inside the ranges (311K 89.6 → 97.3, 491K equal, 631K 49.0 → 39.8 with overlapping ranges; five rounds per cell, not ten). The v0.10.0 gains in the two-card table above therefore come from the peer card and the kv switch, not from the engine version on one card.
+
 Versus the v0.9.0 single-card table, every regime rose — prefill 2.2× at 120K (7962 → 17668) and 2.6× at 631K (6421 → 16367); decode at 950K rose from 9.2 to 181.5 t/s and its expert hit from 77.8% to 99.7% — the peer card holds the expert tier beside the KV cells, so the longest context no longer evicts experts. The gain is a mix of three changes at once (engine 0.9.0 → 0.10.0, one card → two, kv nvfp4 → int8) and is not attributable to any single one. The 950K prefill (~8 min a read, 1916 t/s) stays the slow regime, but 181.5 t/s decode makes it usable in steady state where v0.9.0 called it impractical; the working ceiling moved up accordingly. The 491K cell is the noisiest (10931–18155 prefill): expert staging between prompt passes dominates its spread.
 
 ### basalt v0.9.0 (2026-12-19): the long-context series
