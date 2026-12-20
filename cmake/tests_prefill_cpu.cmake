@@ -354,11 +354,13 @@ if(BUILD_TESTING)
   target_link_libraries(pool_pin_test PRIVATE kernels_cpu platform)
   basalt_cpu_test(NAME pool_pin_test COMMAND pool_pin_test)
   # the Q8_K activation quantizer's AVX floor: ggml's bits against the generic scalar build (and the AVX-2 one where
-  # the CPU has it), plus a scalar-vs-AVX1 bench
-  add_executable(q8k_avx1_test tests/kernels/cpu/q8k_avx1_test.cpp)
-  target_link_libraries(q8k_avx1_test PRIVATE kernels_cpu platform)
-  basalt_cpu_test(NAME q8k_avx1_test COMMAND q8k_avx1_test)
-  set_tests_properties(q8k_avx1_test PROPERTIES SKIP_RETURN_CODE 77 LABELS "cpu;avx1")
+  # the CPU has it), plus a scalar-vs-AVX1 bench.  x86-64 only: the avx1 quantizers are not in the ARM64 build.
+  if(NOT BASALT_ARM64)
+    add_executable(q8k_avx1_test tests/kernels/cpu/q8k_avx1_test.cpp)
+    target_link_libraries(q8k_avx1_test PRIVATE kernels_cpu platform)
+    basalt_cpu_test(NAME q8k_avx1_test COMMAND q8k_avx1_test)
+    set_tests_properties(q8k_avx1_test PROPERTIES SKIP_RETURN_CODE 77 LABELS "cpu;avx1")
+  endif()
   # one pool driven by several threads at once (the layer split's shared CPU budget); a hang fails it
   add_executable(pool_shared_test tests/kernels/cpu/pool_shared_test.cpp)
   target_link_libraries(pool_shared_test PRIVATE kernels_cpu platform)

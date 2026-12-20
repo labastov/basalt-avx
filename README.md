@@ -138,6 +138,16 @@ Control run, same engine, one card (2026-12-20, five rounds): to separate the en
 
 Against the v0.9.0 single-card table (same card, same kv), the engine change is within noise: prefill differs by ≤2% everywhere except 120K (+6%, its five-round spread is wide), decode moves both ways inside the ranges (311K 89.6 → 97.3, 491K equal, 631K 49.0 → 39.8 with overlapping ranges; five rounds per cell, not ten). The v0.10.0 gains in the two-card table above therefore come from the peer card and the kv switch, not from the engine version on one card.
 
+### Mistral 5 Nano pack on this machine (2026-12-20): an experiment
+
+The Mistral 5 Nano Preview pack (95B-A7B, MXFP4, 55.15 GiB, `jesdga/Mistral-5-Nano-Basalt`) was run on this machine to try it as a Qwen4 alternative. Config: `max-context 1048576`, `kv fp8` (model default), MTP drafter default, `expert-cache auto`, `vram-reserve-mib 128`, `pool-affinity smt`, `max-running 2`.
+
+Two cards (5070 Ti main + 5060 Ti peer, host-mediated exchange — the cards have no direct P2P link): peer exchange through the host, prompt path limited to 8192-row chunks (the main card is ~4.6 GiB short for wider ones), expert placement 986 slots on the fast card / 4727 on the peer / 5713 in RAM, decode expert hit 47–62%, 63% of expert reads over PCIe/host. Prefill measured on long prompts: 218K tokens at 2113 t/s, 82K at 1790 t/s.
+
+One fast card (5070 Ti alone, no peer): decode 21.3 t/s on the first request after start (drafter acceptance 90%, expert cache cold at 45%).
+
+Conclusion: the pack works and the 1M context is affordable (the KV cache is tiny — DeltaProduct state plus ~6.4 KiB a position), but on this PCIe 3.0 platform the peer adds little (host-mediated exchange), and decode speeds sit far below the Qwen4-35B-A3B on the same machine (~300 t/s). The pack stays downloaded for future comparisons.
+
 ### basalt v0.9.0 (2026-12-19): the long-context series
 
 The same synthetic prompts as the 0.8.0 table (seeded word soup, one request at a time, 10 s between requests), now ten rounds of all five sizes in steady state. Each cell is the mean of ten measurements, the range in brackets:

@@ -16,6 +16,7 @@
 #if defined(_WIN32)
 #include "basalt/platform/win.hpp"
 #else
+#include <dirent.h>
 #include <pthread.h>
 #include <sched.h>
 #include <unistd.h>
@@ -295,6 +296,11 @@ int current_cpu() {
     PROCESSOR_NUMBER cpu{};
     GetCurrentProcessorNumberEx(&cpu);
     return cpu.Group * 64 + cpu.Number;
+}
+
+std::set<std::string> thread_single_cpu_sets() {
+    // Windows exposes no per-thread Cpus_allowed_list equivalent the pool tests need; empty = nothing classified.
+    return {};
 }
 
 #else
@@ -603,6 +609,39 @@ bool lower_thread_priority() {
 }
 
 int current_cpu() { return sched_getcpu(); }
+
+std::set<std::string> thread_single_cpu_sets() {
+    std::set<std::string> out;
+#if defined(__linux__)
+    const std::string dir = "/proc/self/task";
+    DIR* d = opendir(dir.c_str());
+    if (!d) return out;
+    for (struct dirent* e = readdir(d); e; e = readdir(d)) {
+        const std::string tid = e->d_name;
+        if (tid == "." || tid == "..") continue;
+        std::FILE* f = std::fopen((dir + "/" + tid + "/status").c_str(), "r");
+        if (!f) continue;
+        char line[256] = {0};
+        while (std::fgets(line, sizeof line, f)) {
+            if (std::strncmp(line, "Cpus_allowed_list:", 18) != 0) continue;
+            char* v = line + 18;
+            while (*v == ' ' || *v == '\t') ++v;
+            char* endp = v + std::strlen(v);
+            while (endp > v && (endp[-1] == '\n' || endp[-1] == '\r' || endp[-1] == ' ' || endp[-1] == '\t')) --endp;
+            *endp = '\0';
+            // A pinned thread reads "3"; an unpinned one on an SMT host reads "0-39" - anything but a
+            // single number is "not pinned to one CPU", which is all callers classify.
+            const std::string s(v);
+            const bool single = s.find('-') == std::string::npos && s.find(',') == std::string::npos;
+            if (single) out.insert(s);
+            break;
+        }
+        std::fclose(f);
+    }
+    closedir(d);
+#endif
+    return out;
+}
 
 #endif
 

@@ -4,6 +4,7 @@
 // than 64 logical processors has several processor groups.
 #pragma once
 
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -80,6 +81,11 @@ bool lower_thread_priority();
 
 /// The logical processor the calling thread is running on, or -1 when unknown.
 int current_cpu();
+
+/// The single-CPU Cpus_allowed_list values of the process's threads, as a set of strings; a thread whose mask is
+/// not one CPU (an unpinned thread on an SMT host, say) does not enter the set, so an empty set means "nothing
+/// pinned". Where the OS does not expose per-thread masks, the set is empty. Used by the pool pinning tests.
+std::set<std::string> thread_single_cpu_sets();
 
 /// Arm64: whether the CPU, as the OS reports it, has the Armv8.2 dot product (sdot / udot), which every NEON kernel
 /// of the engine uses. False on x86-64.
