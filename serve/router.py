@@ -248,12 +248,10 @@ class Router(RouterStatus):
             for svc in self.services:
                 if name in svc.served_names():
                     return svc
-            # any-name fallback: with exactly one model configured it answers under ANY name, so a client whose
-            # model string is fixed (a Claude Code profile, a script, another tool) needs no per-server edit.
-            # With several configured the name stays meaningful and an unknown one is still the caller's 404.
-            # An empty string is not a name: it stays the caller's 404 (test_an_empty_name_is_not_a_name).
-            if name.strip() and not self.multi and len(self.services) == 1:
-                return self.services[0]
+            # No any-name fallback here: upstream 0.10.0 serves an unknown name on the generation routes from
+            # handler.py's single-model branch (#456), and the management routes (/props, /v1/load, sleep controls)
+            # keep the caller's 404 for a name that routes nowhere — test_model_name.py, test_lifecycle.py and
+            # test_sleep_control.py pin both halves.
         return None
 
     def shown(self):
