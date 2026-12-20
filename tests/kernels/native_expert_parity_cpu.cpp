@@ -154,7 +154,8 @@ int check_nvfp4_cpu(const cpu::NativeFmt& f, const std::vector<uint8_t>& blob, i
             name[0] = "neon";
             name[1] = "(none)";
         } else {
-            isa[0] = ggml_get_type_traits_cpu_avx2(GGML_TYPE_NVFP4);
+            // each table where the CPU has its ISA (this fork's floor is AVX, so the AVX2 one is not always here)
+            isa[0] = cpu::cpu_avx2_ok() ? ggml_get_type_traits_cpu_avx2(GGML_TYPE_NVFP4) : nullptr;
             isa[1] = cpu::cpu_avx512_ok() ? ggml_get_type_traits_cpu_avx512(GGML_TYPE_NVFP4) : nullptr;
         }
         std::vector<uint8_t> xq(ggml_row_size(GGML_TYPE_Q8_0, H)), hq(ggml_row_size(GGML_TYPE_Q8_0, FF));

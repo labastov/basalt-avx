@@ -1,179 +1,222 @@
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/basalt-lockup-dark.png"><img src="assets/basalt-lockup-light.png" alt="Basalt" width="480"></picture></p>
+# basalt-avx — a basalt build for CPUs without AVX2
 
-Basalt is a local inference engine for large language models: **Qwen3.8-Flash-Next**, **DeepSeek-V4.1-Flash**, **Qwen3.8-27B**, **Qwen4-35B-A3B**, **Qwen3.6-35B-A3B**, **Hy4-flash**, **Inkling 2 Mini**, **ERNIE-5.5-Flash**, **Gemma 4**, **GLM-5.3-Flash**, **Mistral 5 Nano** and **Muse Glimmer 1.5**. It runs
-on an NVIDIA Blackwell GPU (sm_120) on Linux and Windows x64, and on the integrated Blackwell of the DGX Spark and the RTX Spark
-(Arm64, sm_121), with what does not fit in VRAM
-(the experts of a mixture-of-experts model) in system RAM, and optionally on more GPUs. The server speaks the OpenAI and Anthropic APIs. Website: [basaltllm.com](https://basaltllm.com).
+**English** | [Русский](README-ru.md)
 
-<p align="center"><img src="docs/img/frontend.webp" alt="The Basalt web UI while a reply streams" width="720"></p>
+**Synced with upstream:** [basalt v0.9.0](https://github.com/jesdga95/basalt/releases/tag/v0.9.0) (commit `e013a79b3`, 2026-12-18).
 
-**Help wanted:** spare Blackwell compute for testing? See [Contributing](CONTRIBUTING.md#other-ways-to-help).
+A fork of [basalt](https://github.com/jesdga95/basalt) that runs on x86-64 CPUs **without AVX2** — Xeon Sandy Bridge — Ivy Bridge and virtual machines whose hypervisor masks AVX2/FMA. The original refuses to start on such CPUs ("does not support AVX2 with FMA and F16C"): the basalt release keeps only its AVX2/AVX-512 dots. This fork makes those CPUs work. The instruction-set floor in this fork is **AVX** (2011 and newer), such as:
+- Intel Sandy Bridge and newer (2nd-generation Core, Xeon E5 v1, E5-2680 v2 Ivy Bridge-EP),
+- AMD Bulldozer/Piledriver and newer (FX, A-series, Opteron 4300/6300; then Zen and all successors).
 
-Questions, help or just hanging out: join the [Discord](https://discord.gg/HMakYWw9G6).
+Everything not described in this file — models, the web console, the API, building on Windows/Arm64 — is documented in the basalt project's files: see [README-basalt.md](README-basalt.md) (the original readme) and `docs/` there.
 
-<p align="center">
-  <a href="https://github.com/sponsors/jesdga95"><img src="assets/donate/github.svg" height="44" alt="Sponsor on GitHub"></a>
-  <a href="https://ko-fi.com/jesdga"><img src="assets/donate/kofi.svg" height="44" alt="Support on Ko-fi"></a>
-  <a href="https://paypal.me/jesdga"><img src="assets/donate/paypal.svg" height="44" alt="Donate on PayPal"></a>
-</p>
+## What was done in this fork
+
+- **Generic-dots ggml for the AVX-floor.** The `_generic` dots are compiled at two levels — bare x86-64 and `-msse4.2 -mavx -mno-avx2 -mno-fma -mno-f16c` — and the runtime dispatch walks AVX-512 → AVX2 → AVX → SSE2. A CPU without AVX2 lands on the AVX rung.
+- **Q8_K activation quantizer in 128-bit lanes** (`src/kernels/cpu/q8k_avx1.cpp`): activations are quantized before every expert call; on a CPU without AVX2 this ran scalar before the patch.
+- **AVX1 compile flags in the Strata pattern** (`-msse4.2 -mavx -mno-avx2 -mno-fma -mno-f16c` plus `#error` guards) — the build host's `-march=native`.
+- **Startup gate.** No AVX → refused with a clear error. AVX2 or better → a warning to use the original basalt (its kernels are faster). AVX-only → runs silently: that is this fork's purpose.
+- **Binding the CPU core pool to child threads.** The original counts physical cores but leaves child-thread placement to the OS scheduler — which can put two threads on one physical core's SMT siblings while others idle. This fork can bind every child thread to one logical processor of a physical core (as the [Strata](https://github.com/Niko1221/Strata) project does); the placement is the `pool-affinity` key's job (default `"all"`, see below), and one physical CPU core stays reserved for the host's own processes.
+- **`--pool-affinity smt`** (config key `pool-affinity: smt`) — the alternative placement: one child thread per *logical* CPU, the SMT set included; one physical core with its children stays reserved for the host's own processes.
+
+- **Generic CPU build for the vision encoder** (`src/vision/gemm_cpu_generic.cpp`): upstream compiles the vision GEMM unconditionally under AVX2+FMA with no run-time check, so on a CPU without AVX2 the image path died with SIGILL. This fork renames upstream's entries to `*_avx2` and adds a run-time dispatch (`cpu_has_avx2()`) with a scalar fallback that is bit-exact with upstream's 8-lane FMA order.
+- **`adapter_builtin_test` updated for Mistral 5 Nano.** Upstream v0.9.0 added the model but not its test coverage (registration count and the docs kv-row map), so the test failed on a clean upstream tree too. Fixed here; worth reporting upstream.
 
 ## Requirements
 
-- Linux x86-64 with AVX2, or Windows 10 1903+ x64, with an NVIDIA Blackwell GPU (compute capability 12.0) ([platforms](docs/platforms.md)).
-- Or a DGX Spark or another GB10 machine: Linux Arm64 with its integrated Blackwell GPU (12.1) ([Arm64](docs/arm64.md)).
-- Or an RTX Spark laptop: Windows on Arm with the N1X's integrated Blackwell GPU (12.1) and CUDA 13.4+ ([Arm64](docs/arm64.md#windows-on-arm)).
-- An NVIDIA driver of the R580 branch or newer, and the CUDA 13 toolkit (or its cuBLAS package): Basalt loads cuBLAS at run time.
-- To build: CMake 3.30+ with Ninja and GCC 13+ on Linux, or Visual Studio 2022+ with its C++ workload on Windows.
-- Enough system RAM for the experts that do not fit in VRAM.
-- The prebuilt Linux archives need glibc 2.38 and a libstdc++ with `GLIBCXX_3.4.32` (GCC 13's), so they do not run on Ubuntu 22.04 (glibc 2.35). Build from source or use the container image there ([platforms](docs/platforms.md#release-archives)).
-- For the v0.9.0 Windows archives, install the
-  [Visual C++ v14 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)
-  matching the archive (x64 or Arm64). Without it, even `basalt.exe doctor` can exit silently with `0xC0000135`.
-  Current source builds link the MSVC runtime statically by default.
+Same as upstream (NVIDIA Blackwell GPU, CUDA 13, CMake 3.24+, GCC 13+, Python 3.12+ — [the original readme](README-basalt.md#requirements)), with one change in the CPU requirements: this build needs **AVX** instead of AVX2. A CPU with AVX2/AVX-512 will also run it, but will print a warning to use the original basalt.
 
 ## Quick start
 
-Either unpack a prebuilt archive (Linux and Windows, x64 and Arm64) from a
-[release](https://github.com/jesdga95/basalt/releases) and make the server's Python environment in its folder with
-[uv](https://docs.astral.sh/uv/getting-started/installation/):
+Every command, from clone to the first answer. The model pack and the settings format are upstream's — this section only restates them for this fork's branches:
 
 ```sh
-cd basalt-vX.Y.Z-linux-x64
-uv sync                                 # .venv with the packages uv.lock pins, and a Python 3.12-3.14 if the machine has none
+git clone https://github.com/labastov/basalt-avx && cd basalt-avx
+git checkout v0.9.0                     # the tag synced with upstream; main tracks the latest sync
 ```
 
-Or build from source, which also makes `.venv` (and fetches uv when it is not installed):
+Build — every model, the binary at `bin/basalt`, and the server's `.venv` (uv is fetched when missing):
 
 ```sh
-git clone https://github.com/jesdga95/basalt
-cd basalt
-cmake --workflow --preset release       # every model: bin/basalt, bin/basalt-bench, bin/basalt-vision, and .venv
+cmake --workflow --preset release
 ```
 
-Optional, to build only some models:
+Only some models (faster build), e.g. just Qwen4:
 
 ```sh
 cmake --preset release -DBASALT_MODELS=qwen4exp
 cmake --build --preset release
 ```
 
-The preset builds with Ninja on Linux and with Visual Studio on Windows, so no Developer prompt is needed. A build of
-some models only, the tests, or a generator of your own: [building](docs/building.md).
-
-Then check the machine. `basalt doctor` names each missing piece (driver, GPU, cuBLAS, Python packages) in one line with
-its fix, and `basalt serve` runs the same checks before it starts. The Windows archive needs the CUDA 13 cuBLAS DLLs at
-run time: download a CUDA 13 `libcublas` zip from NVIDIA's redist folder
-(`https://developer.download.nvidia.com/compute/cuda/redist/libcublas/windows-x86_64/`, or `windows-arm64/` on Arm64)
-and copy `bin\x64\cublas64_13.dll` and `bin\x64\cublasLt64_13.dll` (`bin\arm64\` on Arm64) beside `basalt.exe` (or put
-that folder on `PATH`), or install the CUDA 13 toolkit; `doctor` names the cuBLAS DLL it could not load:
+Check the machine and the binary, then the tests:
 
 ```sh
-bin/basalt doctor
+bin/basalt --version
+bin/basalt doctor                       # names each missing piece (driver, GPU, cuBLAS, Python) with its fix
+ctest --test-dir build --output-on-failure   # optional; AVX-only hosts fail the GPU-labelled tests without a free card
 ```
 
-On Windows, run `.\bin\basalt.exe doctor` from PowerShell.
-
-This example uses one Blackwell card. From the Basalt folder, download the [Qwen4 NVFP4 pack](docs/models/qwen4-35b-a3b.md):
+Download the model pack (Qwen4 NVFP4; others under [docs/models](docs/models/)):
 
 ```sh
 uv tool run --from huggingface-hub hf download jesdga/Qwen4-35B-A3B-Basalt Qwen4-35B-A3B-NVFP4.basalt --local-dir models
 ```
 
-`uv tool run` runs the Hugging Face CLI in a separate Python environment. If CMake fetched `uv` during a source build,
-replace `uv` in the command with the executable path printed after `made by` in the configure output. Quote the path if it
-contains spaces. In PowerShell, use `& "<path-to-uv.exe>" tool run ...`.
-
-Put the settings in `basalt_config.json`:
+Settings — `basalt_config.json`; the fork's addition is the `pool-affinity` key (see below):
 
 ```json
 {
   "version": 2,
   "models": [{ "model": "models/Qwen4-35B-A3B-NVFP4.basalt", "alias": "qwen4", "gpu": 0, "kv": "int8", "max-context": 8192 }],
+  "engine": { "pool-affinity": "smt" },
   "server": { "port": 8080 }
 }
 ```
 
+Run and send the first message:
+
 ```sh
 bin/basalt serve --config basalt_config.json
-```
-
-On Windows, start it with `.\bin\basalt.exe serve --config basalt_config.json`. The console logs `loaded` when the weights are ready. A client can check the `loaded` field at `http://127.0.0.1:8080/health`.
-
-Send the first message with the OpenAI-compatible API:
-
-```sh
 curl -sS http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
   -d '{"model":"qwen4","messages":[{"role":"user","content":"Reply with the word ready."}],"max_tokens":32,"reasoning_effort":"none"}'
 ```
 
-In PowerShell:
+### The `pool-affinity` key — how child threads are placed on CPU cores
 
-```powershell
-$body = '{"model":"qwen4","messages":[{"role":"user","content":"Reply with the word ready."}],"max_tokens":32,"reasoning_effort":"none"}'
-(Invoke-RestMethod -Uri 'http://127.0.0.1:8080/v1/chat/completions' -Method Post -ContentType 'application/json' -Body $body).choices[0].message.content
+Set in the config's `engine` section (`"pool-affinity": "..."`) or by the `--pool-affinity` flag; the values:
+
+| Value       | How child threads are placed                                                                                                              |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `"all"`     | (default) one child thread per physical CPU core; on hybrid Intel processors all cores are treated alike                                  |
+| `"auto"`    | for hybrid Intel processors: P-cores first, then their SMT siblings, then half of the E-cores; on ordinary processors the same as `"all"` |
+| `"p-cores"` | only the hybrid processors' P-cores and their SMT siblings; E-cores are not used                                                          |
+| `"smt"`     | one child thread per *logical* CPU (the SMT set included); one physical core with its children stays reserved for the host                |
+
+On CPUs without SMT (and without hybrid cores) `"all"` and `"auto"` coincide. This fork's practical choice: `"all"` by default, `"smt"` when two or more streams run on different domains (see "Measured results").
+
+## Measured results
+
+The machine used in all the tests below:
+- **2× Intel Xeon E5-2680 v2** (Ivy Bridge-EP: AVX present, no AVX2, FMA masked by the hypervisor),
+- **RTX 5060 Ti 16 GiB**,
+- **125 GiB RAM**,
+- **Linux** Ubuntu 26.04.
+- Model: **Qwen4-35B-A3B-NVFP4** (.basalt, 33 GiB, experts in a RAM tier).
+
+### basalt v0.10.0 (2026-12-20): the long-context series, two cards
+
+Same protocol as the v0.9.0 table (seeded word soup, one request at a time, 10 s between requests, ten rounds of all five sizes in steady state, decode timed over 560-token answers). The machine and setup changed since v0.9.0:
+
+- **2× Intel Xeon E5-2680 v2**, now with **two GPUs**: RTX 5070 Ti 16 GiB (main: weights, KV, workspace) + RTX 5060 Ti 16 GiB (peer: expert tier), `gpu: "1,0"`, `gpu-mode: peer`
+- **KV cache int8** (`"kv": "int8"`), max context 1M
+- Model: Qwen4-35B-A3B-NVFP4, unchanged
+
+Each cell is the mean of ten measurements, the range in brackets:
+
+| Prompt (tokens) | prefill t/s        | decode t/s        | expert hit        |
+| --------------- | ------------------ | ----------------- | ----------------- |
+| 120K            | 17668 (17583–17885) | 191.4 (69.5–284.1) | 100.0% (99.9–100.0) |
+| 311K            | 18774 (18698–18951) | 174.1 (143.5–231.9) | 100.0% (99.9–100.0) |
+| 491K            | 12519 (10931–18155) | 112.4 (83.6–203.7) | 100.0% (100.0–100.0) |
+| 631K            | 16367 (15065–16570) | 242.1 (173.1–268.9) | 100.0% (100.0–100.0) |
+| 950K            | 1916 (1451–2070)    | 181.5 (157.1–194.0) | 99.7% (98.4–100.0)  |
+
+Versus the v0.9.0 single-card table, every regime rose — prefill 2.2× at 120K (7962 → 17668) and 2.6× at 631K (6421 → 16367); decode at 950K rose from 9.2 to 181.5 t/s and its expert hit from 77.8% to 99.7% — the peer card holds the expert tier beside the KV cells, so the longest context no longer evicts experts. The gain is a mix of three changes at once (engine 0.9.0 → 0.10.0, one card → two, kv nvfp4 → int8) and is not attributable to any single one. The 950K prefill (~8 min a read, 1916 t/s) stays the slow regime, but 181.5 t/s decode makes it usable in steady state where v0.9.0 called it impractical; the working ceiling moved up accordingly. The 491K cell is the noisiest (10931–18155 prefill): expert staging between prompt passes dominates its spread.
+
+### basalt v0.9.0 (2026-12-19): the long-context series
+
+The same synthetic prompts as the 0.8.0 table (seeded word soup, one request at a time, 10 s between requests), now ten rounds of all five sizes in steady state. Each cell is the mean of ten measurements, the range in brackets:
+
+| Prompt (tokens) | prefill t/s      | decode t/s        | expert hit        |
+| --------------- | ---------------- | ----------------- | ----------------- |
+| 120K            | 7962 (6900–8529) | 97.2 (40.1–108.5) | 98.5% (97.4–98.9) |
+| 311K            | 8568 (8561–8579) | 89.6 (84.2–93.9)  | 98.1% (97.7–98.4) |
+| 491K            | 7839 (7834–7847) | 59.6 (22.9–66.4)  | 95.7% (89.2–96.9) |
+| 631K            | 6421 (6358–6495) | 49.0 (46.8–56.1)  | 94.6% (93.6–95.7) |
+| 950K            | 606 (602–613)    | 9.2 (8.7–9.6)     | 77.8% (73.4–80.4) |
+
+Decode is timed over 512-token answers so every point is a real sample, not a 14-token stub. Against the v0.8.0 single-shot numbers: 631K decode rose from 16.7 to 49.0 t/s and its expert hit from 66.3% to 94.6% — v0.9.0 keeps the whole expert tier page-locked in RAM (the 45% cap was Windows-only and no longer applies on native Linux), so long prompts stop evicting the expert cache. The 950K regime stays impractical in steady state (prefill ~606 t/s, ~27 min a read) — the same conclusion the 0.8.0 measurements reached; a one-off 5882 t/s reading on a freshly restarted engine does not survive repetition. The working ceiling remains around 768K (631K tokens actual): 49 t/s decode at 94.6% hit.
+
+### basalt v0.8.0 (2026-12-16)
+
+The same hardware and the same protocol (three runs) as above; the config is the one above with `pool-affinity: smt`.
+
+| Scenario                                                                | Result                                                                                                                                    |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **Single stream**, 2000 completion tokens                               | 112–166 t/s (runs 112 / 166 / 153; v0.7.3 was 117–150)                                                                                    |
+| **Two streams**, different domains, 5–8K prompts (`pool-affinity: smt`) | 166–179 t/s aggregate, ~171 average (v0.7.3: ~179 average — equal within the dflash2 acceptance spread: 28–58% here against 43–62% there) |
+| Expert cache, in all tests                                              | hit 98.6–99.4%, PCIe 0.0%                                                                                                                 |
+
+Single stream is ~+8% over v0.7.3 (0.8.0 speeds Qwen4-35B-A3B's verify windows); the two-stream
+aggregate is equal within the drafter-acceptance variance.
+
+#### Long contexts: the KV cache format v0.8.0 (2026-12-18)
+
+On this machine the decode speed collapses on long contexts (100–600K tokens): the conversation's KV cache pushes the expert cache out of VRAM, the expert hit falls from 95–99% to 50–87%, and the experts stream instead of hitting.
+
+##### The fix:
+- changing the KV format: `"kv": "nvfp4"` in the model entry (7.0 KB a token against int8's 11.8; the KV ceiling grows from 979,712 to 1,633,792 cells)
+- setting `"vram-reserve-mib": 64`. The cost is small and documented upstream: about +0.004 to +0.008 KLD against int8 (suite v2).
+
+##### The measurements
+The same synthetic prompts, measured the same way (thinking-token timing, one request at a time) before and after the switch:
+
+| Prompt (tokens) | int8: prefill / decode / hit | **nvfp4: prefill / decode / hit** |
+| --------------- | ---------------------------- | --------------------------------- |
+| 120K            | 3420 t/s / 3.1 t/s / 86.6%   | **4951 / 4.0 / 92.8%**            |
+| 311K            | 5618 / 25.5 / 82.9%          | **6672 / 49.8 / 91.6%**           |
+| 491K            | —                            | **7862 / 29.8 / 81.3%**           |
+| 631K            | 3456 / noisy / 50–62%        | **6549 / 16.7 / 66.3%**           |
+
+The two-stream aggregate on real conversations improves the same way: a live 557K-token session decoded 4.8 t/s (hit 51.2%) on int8 and 22.7 t/s (hit 76.9%) after the switch. The ~950K regime stays impractical in both formats (prefill ~800 t/s, hit ~51%): the working ceiling remains around 768K — `max-context: 786432` refuses the pathological reads with honest numbers instead.
+
+The config the long-context numbers were taken with (the rest as in the block above):
+
+```json
+"models": [{ ..., "kv": "nvfp4", ... }],
+"engine": { ..., "vram-reserve-mib": 64, ... }
 ```
 
-See [configuration](docs/configuration/index.md) and [example configurations](docs/configuration/examples.md) for other context sizes and multi-GPU setups.
-The server's own API reference is at `/openapi.json`, rendered as Swagger UI at `/docs` and ReDoc at `/redoc` ([api](docs/api.md)).
+### basalt v0.7.3 (2026-12-11)
 
-## Models
+The config the numbers below were taken with:
 
-| Model | Context | Drafter | Images | Pack | Precision |
-|---|---|---|---|---|---|
-| [Qwen3.8-Flash-Next](docs/models/qwen38-flash-next.md) | 262K, longer with YaRN | MTP | yes | [Hugging Face](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt) | [precision](docs/precision/qwen38-flash-next.md) |
-| [DeepSeek-V4.1-Flash](docs/models/deepseek41.md) | 1M | DSpark | yes | [Hugging Face](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1017-Basalt) ([STQ](docs/models/deepseek41.md#community-stq-packs)) | [precision](docs/precision/deepseek41.md) |
-| [Qwen3.8-27B](docs/models/qwen38-27b.md) | 262K | DFlash 2 | yes | [Hugging Face](https://huggingface.co/jesdga/Qwen3.8-27B-Basalt) | [precision](docs/precision/qwen38-27b.md) |
-| [Qwen4-35B-A3B](docs/models/qwen4-35b-a3b.md) | 1M | DFlash 2, MTP | yes | [Hugging Face](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt) ([STQ](docs/models/qwen4-35b-a3b.md#community-stq-packs)) | [precision](docs/precision/qwen4-35b-a3b.md) |
-| [Qwen3.6-35B-A3B](docs/models/qwen36-35b-a3b.md) | 262K | MTP | yes | [Hugging Face](https://huggingface.co/jesdga/Qwen3.6-35B-A3B-Basalt) | [precision](docs/precision/qwen36-35b-a3b.md) |
-| [Hy4-flash](docs/models/hy4-flash.md) | 1M | DFly2 | yes | [Hugging Face](https://huggingface.co/jesdga/Hy4-flash-Basalt) ([hybrids](docs/models/hy4-flash.md#community-hybrid-packs)) | [precision](docs/precision/hy4-flash.md) |
-| [Inkling 2 Mini](docs/models/inkling2.md) | 1M | DSpark | yes | [Hugging Face](https://huggingface.co/jesdga/Inkling-2-Mini-Basalt) | [precision](docs/precision/inkling2.md) |
-| [ERNIE-5.5-Flash](docs/models/ernie55.md) | 1M | DSpark | no | [Hugging Face](https://huggingface.co/florian862-art/ERNIE-5.5-Flash-Preview-Basalt) | [precision](docs/precision/ernie55.md) |
-| [Gemma 4](docs/models/gemma4.md) | 262K | assistant drafter | 26B A4B and 31B | [Hugging Face](https://huggingface.co/jesdga/Gemma-4-Basalt) | [precision](docs/precision/gemma4.md) |
-| [Mistral 5 Nano](docs/models/mistral5.md) | 1M | MTP | yes | [Hugging Face](https://huggingface.co/jesdga/Mistral-5-Nano-Basalt) | [precision](docs/precision/mistral5.md) |
-| [Muse Glimmer 1.5](docs/models/museglimmer.md) | 1M | DFlash 2 | yes | [Hugging Face](https://huggingface.co/jesdga/Muse-Glimmer-1.5-Basalt) | [precision](docs/precision/museglimmer.md) |
-| [GLM-5.3-Flash](docs/models/glm-5-3-flash.md) | the pack's own | next-n, off by default | no | [convert from Unsloth's GGUFs](docs/models/glm-5-3-flash.md#pack) | [precision](docs/models/glm-5-3-flash.md#against-the-bf16-reference) |
+```json
+{
+  "version": 2,
+  "models": [{ "model": "models/Qwen4-35B-A3B-NVFP4.basalt", "gpu": "0",
+               "max-context": 1048576, "kv": "int8", "vision": "dynamic",
+               "video-max-tokens": 32768, "reasoning-budget-tokens": 40960, "max-running": 2 }],
+  "engine": { "resident-experts": true, "ple-io": "ram", "vram-reserve-mib": 128,
+              "pool-affinity": "smt" },
+  "server": { "host": "0.0.0.0", "port": 8383 }
+}
+```
 
-Every model reads documents (PDF, text), and its drafter is on by default unless the table says otherwise.
+| Scenario                                                                                                                 | Result                                                  |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| **Single stream**, 2000 completion tokens (one child thread per physical core, `pool-affinity: all`)        | 110–150 t/s                                             |
+| **Two streams**, different domains, 5–8K prompts (one child thread per physical core, `pool-affinity: all`) | ~167 t/s aggregate                                      |
+| **Two streams**, different domains, 5–8K prompts (one child thread per logical CPU, `pool-affinity: smt`)                | ~179 t/s aggregate (**+7–8%**, three-iteration average) |
+| Q8_K activation quantizer, in all tests                                                                                  | 4.6× the scalar reference (7.25 vs 1.56 GB/s)           |
+| Expert cache, in all tests                                                                                               | hit 98–99%, PCIe 0.0%                                   |
 
-STQ-Trellis (`v8`) packs use mixed-bitrate per-expert trellis quantization (1.50 to 4.00 bpw) for smaller VRAM/RAM footprints; supported for DeepSeek-V4.1-Flash (single GPU, two-GPU `--gpu-mode split`, and multi-GPU `--gpu-mode peer`, with lower KLD at matched size) and Qwen4-35B-A3B (single GPU), with further models to follow.
+The SMT option helps when two streams run on different domains (the expert cache stops covering both and the CPU tier works for real); `pool-affinity: smt` gives no gain for a single stream.
 
-All models compared, with each one's context limit, flags and cards: [models](docs/models/index.md).
 
-## Video
+## Not tested
 
-Qwen4-35B-A3B, Qwen3.8-Flash-Next, Qwen3.8-27B and Muse Glimmer 1.5 read video; DeepSeek, Hy4-flash, Inkling 2 Mini, ERNIE-5.5-Flash, Gemma 4, GLM-5.3-Flash and Mistral 5 Nano do not. A video is named like an image in a chat message, and needs
-`--vision` and FFmpeg on the machine. Flash-Next decodes frames on the GPU with NVDEC; the 27B decodes them on the CPU.
-How a request names a video, and the limits: [video](docs/running.md#video).
+**All the tests listed above were run on one model: Qwen4-35B-A3B-NVFP4.** The patch changes the CPU paths that do not depend on AVX2 (ggml dots, the Q8_K quantizer, the router dot, pool placement) and passes the engine's CPU test suite.
 
-## Documentation
-
-- **About:** [what Basalt is and who makes it](docs/about.md).
-- **Run:** [running](docs/running.md), [metrics for sizing](docs/metrics.md), [configuration](docs/configuration/index.md), [models and the router](docs/configuration/models.md),
-  [sampling](docs/configuration/sampling.md), [image sources](docs/configuration/image-sources.md),
-  [documents](docs/configuration/documents.md),
-  [diagnostics](docs/configuration/diagnostics.md), [platforms](docs/platforms.md).
-- **Models:** [models](docs/models/index.md), [Flash-Next](docs/models/qwen38-flash-next.md), [DeepSeek](docs/models/deepseek41.md),
-  [Qwen3.8-27B](docs/models/qwen38-27b.md), [Qwen4-35B-A3B](docs/models/qwen4-35b-a3b.md), [Qwen3.6-35B-A3B](docs/models/qwen36-35b-a3b.md), [Hy4-flash](docs/models/hy4-flash.md), [Inkling 2 Mini](docs/models/inkling2.md),
-  [ERNIE-5.5-Flash](docs/models/ernie55.md), [Gemma 4](docs/models/gemma4.md), [Mistral 5 Nano](docs/models/mistral5.md), [Muse Glimmer 1.5](docs/models/museglimmer.md),
-  [the `.basalt` file](docs/model-file.md), [file format changes](docs/basalt-file-changelog.md).
-- **Quality:** [precision](docs/precision/index.md), [method](docs/precision/quality-suite.md).
-- **Build and develop:** [building](docs/building.md), [adding a model](docs/architecture/adding-a-model.md), [community runs](docs/community.md),
-  [changelog](docs/changelog/index.md), [contributing](CONTRIBUTING.md).
-- **Coding agents:** In a Basalt checkout, ask your agent to read [AGENTS.md](AGENTS.md) and follow [CONTRIBUTING.md](CONTRIBUTING.md) before changing or benchmarking Basalt.
+**This fork has not been run with other models** — other packs' quantization formats, native expert paths (EXL3/STQ/Q2_0) and vision towers were not exercised on AVX-only hardware. Expect untested behaviour there.
 
 ## Credits
 
-- **Code:** [Strata](https://github.com/Niko1221/Strata) (MIT), where Basalt started; [Infernix](https://github.com/Wallawalla47/Infernix)
-  (Ian Ranson and contributors, Apache-2.0), whose kernels are adapted; [ggml and llama.cpp](https://github.com/ggml-org/llama.cpp)
-  (MIT); and [NInfer](https://github.com/Neroued/ninfer) (Neroued and contributors, Apache-2.0), whose FP8, int8 and expert
-  kernels are adapted. Licences: [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
-- **Models:** [Qwen](https://huggingface.co/Qwen), [DeepSeek](https://huggingface.co/deepseek-ai), [Tencent](https://huggingface.co/tencent) (Hy4-flash), Thinking Machines Lab (Inkling 2 Mini), [Baidu](https://huggingface.co/baidu) (ERNIE-5.5-Flash), [Google](https://huggingface.co/google) (Gemma 4), [Mistral AI](https://huggingface.co/mistralai) (Mistral 5 Nano) and [Meta](https://huggingface.co/meta-models) (Muse Glimmer 1.5), under the licences on their cards;
-  [Unsloth](https://huggingface.co/unsloth)'s GGUFs; [NVIDIA](https://huggingface.co/nvidia)'s NVFP4 checkpoints;
-  [QUASAR-QAT](https://huggingface.co/QUASAR-QAT/Qwen3.8-27B-QUASAR-NVFP4)'s NVFP4 27B (Apache-2.0); [z-lab](https://huggingface.co/z-lab/Qwen3.8-27B-DFlash2)'s DFlash 2 drafter.
-
-Thank you to everyone who has [contributed](https://github.com/jesdga95/basalt/graphs/contributors) or
-[sponsored](https://github.com/sponsors/jesdga95) the project.
+- [Basalt](https://github.com/jesdga95/basalt) — Jesús Gulfo (jesdga95): the engine this fork patches.
+- [Strata](https://github.com/Niko1221/Strata) — Niko1221 and the Strata contributors: the parent project; the `STRATA_ISA_FLOOR=avx` pattern and the per-core pool allocation follow their work.
+- rwkeyes' Strata_Dirigo fork: the AVX1 kernels and the flags pattern this fork follows.
+- The ggml authors (llama.cpp, MIT): the generic dots, from the frozen ggml-base/ggml-cpu (commit `3cf03257`).
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, [LICENSE](LICENSE).

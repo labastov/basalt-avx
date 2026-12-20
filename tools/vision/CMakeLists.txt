@@ -50,23 +50,34 @@ add_library(vision_core STATIC
   ${VISION_ROOT}/src/vision/cpu_pool.cpp
   ${VISION_ROOT}/src/vision/encoder_cpu.cpp
   ${VISION_ROOT}/src/vision/gemm_cpu.cpp
+  ${VISION_ROOT}/src/vision/gemm_cpu_generic.cpp
   ${VISION_ROOT}/src/vision/gemm_cpu_avx512.cpp)
 target_include_directories(vision_core PUBLIC ${VISION_ROOT}/include PRIVATE ${VISION_ROOT}/src/vision)
 if(BASALT_ARM64)
   # the NEON matrix product in place of the AVX2 and AVX-512 BF16 ones; preprocess uses its scalar path on Arm64
-  basalt_drop_sources(vision_core "(gemm_cpu(_avx512)?|preprocess_avx2)\\.cpp$")
+  basalt_drop_sources(vision_core "(gemm_cpu(_avx512|_generic)?|preprocess_avx2)\\.cpp$")
   target_sources(vision_core PRIVATE ${VISION_ROOT}/src/vision/gemm_cpu_neon.cpp)
 endif()
 if(NOT BASALT_ARM64)
   if(MSVC)
     # /arch: selects the baseline; the intrinsics used below are available to a function that uses them either way.
-    set_source_files_properties(${VISION_ROOT}/src/vision/gemm_cpu.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+    # basalt-avx: the entries arrive renamed; gemm_cpu_generic.cpp's run-time probe picks this build or the
+    # scalar fallback per host (the same pattern as the ggml dots' AVX floor in the root project).
+    set_source_files_properties(${VISION_ROOT}/src/vision/gemm_cpu.cpp
+                                PROPERTIES COMPILE_OPTIONS "/arch:AVX2"
+                                           COMPILE_DEFINITIONS "gemm_f32w=gemm_f32w_avx2;gemm_bf16w=gemm_bf16w_avx2")
     # the AVX2 bicubic resampler is only called after a run-time CPU check
     set_source_files_properties(${VISION_ROOT}/src/vision/preprocess_avx2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
     # the AVX-512 BF16 file is only called after a run-time CPU check
     set_source_files_properties(${VISION_ROOT}/src/vision/gemm_cpu_avx512.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX512")
   else()
-    set_source_files_properties(${VISION_ROOT}/src/vision/gemm_cpu.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")
+    set_source_files_properties(${VISION_ROOT}/src/vision/gemm_cpu.cpp
+                                PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma"
+                                           COMPILE_DEFINITIONS "gemm_f32w=gemm_f32w_avx2;gemm_bf16w=gemm_bf16w_avx2")
+    # basalt-avx: the generic build's flags match the root project's AVX floor (_isa_avx1_flags in CMakeLists.txt):
+    # SSE4.2 + AVX with AVX2, FMA and F16C explicitly off, so a -march=native build host cannot leak newer code
+    set_source_files_properties(${VISION_ROOT}/src/vision/gemm_cpu_generic.cpp
+                                PROPERTIES COMPILE_OPTIONS "-msse4.2;-mavx;-mno-avx2;-mno-fma;-mno-f16c")
     # the AVX2 bicubic resampler is only called after a run-time CPU check
     set_source_files_properties(${VISION_ROOT}/src/vision/preprocess_avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma;-mf16c")
     # the AVX-512 BF16 file is only called after a run-time CPU check

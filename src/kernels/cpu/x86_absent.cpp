@@ -13,6 +13,7 @@
 #include "basalt/kernels/cpu/mxfp4_avx512.hpp"
 #include "basalt/kernels/cpu/nvfp4_avx2.hpp"
 #include "basalt/kernels/cpu/nvfp4_avx512.hpp"
+#include "basalt/kernels/cpu/q8k_avx1.hpp"
 #include "basalt/log.hpp"
 
 #include <cstdlib>
@@ -43,6 +44,7 @@ bool kq256_supported(int) noexcept { return false; }
 // ---- the kernels: never reached ----
 void quantize_q8_K_avx512(const float*, void*, int64_t) { absent("quantize_q8_K_avx512"); }
 void quantize_q8_K_avx2(const float*, void*, int64_t) { absent("quantize_q8_K_avx2"); }
+void quantize_q8_K_avx1(const float*, void*, int64_t) { absent("quantize_q8_K_avx1"); }
 
 void iq512_gu_rows(int, const uint8_t*, size_t, size_t, int, const void* const*, int, float* const*, int, int) {
     absent("iq512_gu_rows");
