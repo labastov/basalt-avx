@@ -96,7 +96,7 @@ On CPUs without SMT (and without hybrid cores) `"all"` and `"auto"` coincide. Th
 
 ## Measured results
 
-The machine used in all the tests below:
+The hardware for all the tests below, unless otherwise noted:
 - **2× Intel Xeon E5-2680 v2** (Ivy Bridge-EP: AVX present, no AVX2, FMA masked by the hypervisor),
 - **RTX 5060 Ti 16 GiB**,
 - **125 GiB RAM**,
@@ -105,9 +105,11 @@ The machine used in all the tests below:
 
 ### basalt v0.10.0 (2026-12-20): the long-context series, two cards
 
-Same protocol as the v0.9.0 table (seeded word soup, one request at a time, 10 s between requests, ten rounds of all five sizes in steady state, decode timed over 560-token answers). The machine and setup changed since v0.9.0:
+Same protocol as the v0.9.0 table (seeded word soup, one request at a time, 10 s between requests, ten rounds of all five sizes in steady state, decode timed over 560-token answers). The hardware and setup changed since v0.9.0:
 
-- **2× Intel Xeon E5-2680 v2**, now with **two GPUs**: RTX 5070 Ti 16 GiB (main: weights, KV, workspace) + RTX 5060 Ti 16 GiB (peer: expert tier), `gpu: "1,0"`, `gpu-mode: peer`
+#### RTX 5070 Ti 16 GiB + RTX 5060 Ti 16 GiB
+
+- RTX 5070 Ti 16 GiB (main: weights, KV, workspace) + RTX 5060 Ti 16 GiB (peer: expert tier), `gpu: "1,0"`, `gpu-mode: peer`
 - **KV cache int8** (`"kv": "int8"`), max context 1M
 - Model: Qwen4-35B-A3B-NVFP4, unchanged
 
@@ -121,18 +123,20 @@ Each cell is the mean of ten measurements, the range in brackets:
 | 631K            | 16367 (15065–16570) | 242.1 (173.1–268.9) | 100.0% (100.0–100.0) |
 | 950K            | 1916 (1451–2070)    | 181.5 (157.1–194.0) | 99.7% (98.4–100.0)  |
 
+Versus the v0.9.0 single-card table, every regime rose — prefill 2.2× at 120K (7962 → 17668) and 2.6× at 631K (6421 → 16367); decode at 950K rose from 9.2 to 181.5 t/s and its expert hit from 77.8% to 99.7% — the peer card holds the expert tier beside the KV cells, so the longest context no longer evicts experts. The gain is a mix of three changes at once (engine 0.9.0 → 0.10.0, one card → two, kv nvfp4 → int8) and is not attributable to any single one. The 950K prefill (~8 min a read, 1916 t/s) stays the slow regime, but 181.5 t/s decode makes it usable in steady state where v0.9.0 called it impractical; the working ceiling moved up accordingly. The 491K cell is the noisiest (10931–18155 prefill): expert staging between prompt passes dominates its spread.
+
+#### RTX 5060 Ti 16 GiB
+
 Control run, same engine, one card (2026-12-20, five rounds): to separate the engine change from the hardware one, v0.10.0 was re-measured on the v0.9.0 setup — a single RTX 5060 Ti, `kv: nvfp4`, no peer card:
 
-| Prompt (tokens) | prefill t/s       | decode t/s        | expert hit        |
-| --------------- | ----------------- | ----------------- | ----------------- |
-| 120K            | 8455 (6477–9129)   | 76.3 (60.7–104.9) | 99.0% (98.3–99.5)  |
-| 311K            | 8604 (8585–8613)   | 97.3 (93.2–104.1) | 98.6% (98.4–98.8)  |
-| 491K            | 7890 (7881–7898)   | 59.8 (15.9–71.9)  | 94.4% (81.2–98.3)  |
-| 631K            | 6532 (6518–6566)   | 39.8 (12.2–61.2)  | 87.8% (72.5–97.9)  |
+| Prompt (tokens) | prefill t/s      | decode t/s        | expert hit        |
+| ---------------- | ---------------- | ----------------- | ----------------- |
+| 120K             | 8455 (6477–9129) | 76.3 (60.7–104.9) | 99.0% (98.3–99.5) |
+| 311K             | 8604 (8585–8613) | 97.3 (93.2–104.1) | 98.6% (98.4–98.8) |
+| 491K             | 7890 (7881–7898) | 59.8 (15.9–71.9)  | 94.4% (81.2–98.3) |
+| 631K             | 6532 (6518–6566) | 39.8 (12.2–61.2)  | 87.8% (72.5–97.9) |
 
 Against the v0.9.0 single-card table (same card, same kv), the engine change is within noise: prefill differs by ≤2% everywhere except 120K (+6%, its five-round spread is wide), decode moves both ways inside the ranges (311K 89.6 → 97.3, 491K equal, 631K 49.0 → 39.8 with overlapping ranges; five rounds per cell, not ten). The v0.10.0 gains in the two-card table above therefore come from the peer card and the kv switch, not from the engine version on one card.
-
-Versus the v0.9.0 single-card table, every regime rose — prefill 2.2× at 120K (7962 → 17668) and 2.6× at 631K (6421 → 16367); decode at 950K rose from 9.2 to 181.5 t/s and its expert hit from 77.8% to 99.7% — the peer card holds the expert tier beside the KV cells, so the longest context no longer evicts experts. The gain is a mix of three changes at once (engine 0.9.0 → 0.10.0, one card → two, kv nvfp4 → int8) and is not attributable to any single one. The 950K prefill (~8 min a read, 1916 t/s) stays the slow regime, but 181.5 t/s decode makes it usable in steady state where v0.9.0 called it impractical; the working ceiling moved up accordingly. The 491K cell is the noisiest (10931–18155 prefill): expert staging between prompt passes dominates its spread.
 
 ### basalt v0.9.0 (2026-12-19): the long-context series
 
@@ -165,7 +169,7 @@ aggregate is equal within the drafter-acceptance variance.
 
 On this machine the decode speed collapses on long contexts (100–600K tokens): the conversation's KV cache pushes the expert cache out of VRAM, the expert hit falls from 95–99% to 50–87%, and the experts stream instead of hitting.
 
-##### The fix:
+##### The fix
 - changing the KV format: `"kv": "nvfp4"` in the model entry (7.0 KB a token against int8's 11.8; the KV ceiling grows from 979,712 to 1,633,792 cells)
 - setting `"vram-reserve-mib": 64`. The cost is small and documented upstream: about +0.004 to +0.008 KLD against int8 (suite v2).
 
