@@ -29,6 +29,7 @@
 
 #include <immintrin.h>
 
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -78,6 +79,15 @@ void quantize_q8_K_avx1(const float* x, void* dst, int64_t k) {
             if (m != 0) { mx = x[4 * j + platform::ctz32((unsigned) m)]; break; }
         }
         const float iscale = -127.f / mx;
+        // The AVX-2 rung's degenerate-scale guard, mirrored: an infinite mx makes iscale -+0, a subnormal mx
+        // overflows it to -inf; both write d = 1/iscale and zero codes instead of packing the products.
+        const uint32_t is_bits = std::bit_cast<uint32_t>(iscale) & 0x7fffffffu;
+        if (is_bits - 1u >= 0x7f7fffffu) {
+            y[i].d = 1.f / iscale;
+            std::memset(y[i].qs, 0, QK_K);
+            std::memset(y[i].bsums, 0, sizeof(y[i].bsums));
+            continue;
+        }
         const __m128 is = _mm_set1_ps(iscale);
         for (int j = 0; j < QK_K / 16; ++j) {
             __m128i q[4];
