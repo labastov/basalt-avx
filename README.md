@@ -148,6 +148,44 @@ One fast card (5070 Ti alone, no peer): decode 21.3 t/s on the first request aft
 
 Conclusion: the pack works and the 1M context is affordable (the KV cache is tiny — DeltaProduct state plus ~6.4 KiB a position), but on this PCIe 3.0 platform the peer adds little (host-mediated exchange), and decode speeds sit far below the Qwen4-35B-A3B on the same machine (~300 t/s). The pack stays downloaded for future comparisons.
 
+### Muse Glimmer 1.5 pack on this machine (2026-12-21): dense 30B, split only
+
+The Muse Glimmer 1.5 pack (30B dense, NVFP4, 17.98 GiB, `jesdga/Muse-Glimmer-1.5-Basalt`, DFlash 2 drafter) is dense, so it runs in split mode only — one card cannot hold it (the pack exceeds the 16 GiB VRAM). Config: `gpu "1,0"`, `gpu-mode split`, `max-context 1048576`, `kv nvfp4`, `vision dynamic`, `video-max-tokens 32768`, `max-running 4`, `vram-reserve-mib 64`, `pool-affinity smt`.
+
+Cold seeded word-soup prompts, two rounds per size, decode 256 tokens. Drafter on (`spec 16`, the model default) vs off (`spec 0`):
+
+| Prompt | Prefill spec 16 | Prefill spec 0 | Decode spec 16 | Decode spec 0 |
+|---|---|---|---|---|
+| 8k | 4634 t/s | 5390 t/s | 285 t/s | 38 t/s |
+| 64k | 2971 t/s | 3340 t/s | 215–251 t/s | 36 t/s |
+| 100k | 2410 t/s | 2674 t/s | 226–238 t/s | 34 t/s |
+| 200k | 1579 t/s | 1720 t/s | 193–196 t/s | 30 t/s |
+| 500k | 776 t/s | 830 t/s | 25 t/s | 6 t/s |
+
+In a real chat (~36k tokens of history): spec 16 gives prefill ~2700 t/s and decode 60–75 t/s (drafter acceptance 10–12%); spec 0 gives prefill ~4000 t/s and decode 36 t/s. The soup decode numbers with the drafter on are flattered (accepted draft runs dl≈10 on predictable text); the raw split decode rate is 30–38 t/s.
+
+PCIe utilization stays at 5–21% — the split bottleneck is per-layer synchronization latency, not bus bandwidth. Prefill falls with length (attention over the KV cache); at 500k decode collapses either way (25 t/s with the drafter, 6 t/s without).
+
+Conclusion: `spec 0` is faster on prefill everywhere (+7% at 500k, +17% at 8k, ~+45% on chat history) and `spec 16` is faster on decode everywhere. For agent-style fresh long prompts the TTFT win of `spec 0` dominates; for chat with a growing history the cached prefill is cheap and the drafter's decode win dominates. 64–100k prompts are usable; 500k is not. The pack stays downloaded for future comparisons.
+
+#### Concurrency on this machine (2026-12-21): prefill batches, decode collapses
+
+Single-stream GPU utilization is ~50% (nvidia-smi mean), so 2 and 4 simultaneous requests were tried at 64k/100k/200k (`spec 0`, decode 256 tokens). Per-request prefill speed is unchanged at any concurrency (3340 / 2673 / 1720 t/s — prefill batches well), but decode does not share: aggregate decode throughput falls instead of growing, and one slot starves the others.
+
+| Prompt | Concurrency | Batch wall | Mean TTFT | Mean decode | Decode range |
+|---|---|---|---|---|---|
+| 64k | 1 | 21.5 s | 17.6 s | 35.6 t/s | — |
+| 64k | 2 | 39.5 s | 26.4 s | 19.5 t/s | 6.3–32.8 t/s |
+| 64k | 4 | 136.9 s | 57.9 s | 2.8 t/s | 2.0–4.0 t/s |
+| 100k | 1 | 38.5 s | 34.3 s | 34.3 t/s | — |
+| 100k | 2 | 73.8 s | 68.7 s | 16.4 t/s | 3.5–29.3 t/s |
+| 100k | 4 | 227.2 s | 112.5 s | 2.0 t/s | 1.3–3.5 t/s |
+| 200k | 1 | 111.4 s | 106.6 s | 30.2 t/s | — |
+| 200k | 2 | 231.4 s | 159.8 s | 4.3 t/s | 1.1–7.6 t/s |
+| 200k | 4 | 677.5 s | 275.1 s | 0.8 t/s | 0.4–1.1 t/s |
+
+Mean GPU utilization stays at 42–64% even at ×4 (100% bursts only during prefill). Conclusion: for this dense split model parallelism is not a throughput lever — it is a latency tax on everyone. `max-running 1–2` is the sane range; ×4 makes decode 10–37× slower than a single stream. Sizes above 200k were not tested in parallel — single-stream is already unusable there.
+
 ### basalt v0.9.0 (2026-12-19): the long-context series
 
 The same synthetic prompts as the 0.8.0 table (seeded word soup, one request at a time, 10 s between requests), now ten rounds of all five sizes in steady state. Each cell is the mean of ten measurements, the range in brackets:
