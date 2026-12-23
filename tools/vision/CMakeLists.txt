@@ -71,15 +71,16 @@ if(NOT BASALT_ARM64)
     # the AVX-512 BF16 file is only called after a run-time CPU check
     set_source_files_properties(${VISION_ROOT}/src/vision/gemm_cpu_avx512.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX512")
   else()
+    # Keep the AVX2 files below EVEX when a global -march=native enabled AVX-512.
     set_source_files_properties(${VISION_ROOT}/src/vision/gemm_cpu.cpp
-                                PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma"
+                                PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma;-mno-avx512f"
                                            COMPILE_DEFINITIONS "gemm_f32w=gemm_f32w_avx2;gemm_bf16w=gemm_bf16w_avx2")
     # basalt-avx: the generic build's flags match the root project's AVX floor (_isa_avx1_flags in CMakeLists.txt):
     # SSE4.2 + AVX with AVX2, FMA and F16C explicitly off, so a -march=native build host cannot leak newer code
     set_source_files_properties(${VISION_ROOT}/src/vision/gemm_cpu_generic.cpp
                                 PROPERTIES COMPILE_OPTIONS "-msse4.2;-mavx;-mno-avx2;-mno-fma;-mno-f16c")
     # the AVX2 bicubic resampler is only called after a run-time CPU check
-    set_source_files_properties(${VISION_ROOT}/src/vision/preprocess_avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma;-mf16c")
+    set_source_files_properties(${VISION_ROOT}/src/vision/preprocess_avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma;-mf16c;-mno-avx512f")
     # the AVX-512 BF16 file is only called after a run-time CPU check
     set_source_files_properties(${VISION_ROOT}/src/vision/gemm_cpu_avx512.cpp
                                 PROPERTIES COMPILE_OPTIONS "-mavx512f;-mavx512bw;-mavx512vl;-mavx512bf16;-mfma")
