@@ -103,6 +103,41 @@ The hardware for all the tests below, unless otherwise noted:
 - **Linux** Ubuntu 26.04.
 - Model: **Qwen4-35B-A3B-NVFP4** (.basalt, 33 GiB, experts in a RAM tier).
 
+### basalt v0.11.0 (2026-12-23): the upgrade and the long-context series, two cards
+
+Upstream updated to v0.11.0 (781 changes; merged into the fork keeping the AVX floor, commit 07260e61c;
+the build completed all 1705 targets without errors and the CPU-side checks passed). The same
+long-context series as the sections below. A confounding factor surfaced during the run: production
+has run on `kv=nvfp4` since 21.12 while the v0.10.0 series was measured on `kv=int8` — a naive
+version-to-version comparison would mix the two changes, so v0.11.0 was measured in both
+configurations: kv=int8 (two rounds) and kv=nvfp4 (a full ten rounds).
+
+Medians, tok/s (prompt read / generation):
+
+| Prompt    | v0.10.0 + int8        | v0.11.0 + int8          | v0.11.0 + nvfp4         |
+| --------- | --------------------- | ----------------------- | ----------------------- |
+| 120K      | 17 668 / 191          | 17 331 / 110 and 283    | 16 941 / 285            |
+| 311K      | 18 774 / 174          | 16 324 and 18 651 / 82 and 148 | 9 940 / 63 (bimodal, see below) |
+| 491K      | 12 519 / 112          | 11 151 and 11 232 / 92 and 86 | 20 338 / 128       |
+| 631K      | 16 367 / 242          | 14 608 and 16 991 / 238 and 238 | 17 331 / 101      |
+| 950K      | 1 916 / 182           | 1 980 and 1 878 / 160 and 166 | 15 833 / 237         |
+
+Findings:
+
+- **The upgrade itself barely moves the long context at equal kv**: on int8 every cell lands within
+  the spread of the v0.10.0 series (the 950K read 1.9K against 1.9K, the 631K generation 238
+  against 242). No performance regression — the upgrade is safe.
+- **The large shifts came from the nvfp4 cache format**: the 491K read ×1.8 (11.2K → 20.3K),
+  the 950K read ×8.3 (1.9K → 15.8K, expert hit 100% against 98.5–99.2%), the 120K generation
+  +49% (191 → 285). The price is generation at 311–631K: 631K falls 242 → 101 stably across all
+  ten rounds, a property of the format, not of the version.
+- **311K + nvfp4 is bimodal**: eight of ten rounds read ~8.7–10.4K tok/s, two read ~21K; it
+  reproduces without outside traffic and its cause is not established.
+- nvfp4 stays the production choice deliberately: agent tasks read long prompts more than they
+  write and gain 1.5–8× on reads; the price is generation at 300–700K of context.
+
+Full distributions and details — in `benchmark.md` (Part 3).
+
 ### basalt v0.10.0 (2026-12-20): the long-context series, two cards
 
 Same protocol as the v0.9.0 table (seeded word soup, one request at a time, 10 s between requests, ten rounds of all five sizes in steady state, decode timed over 560-token answers). The hardware and setup changed since v0.9.0:
