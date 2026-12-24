@@ -158,6 +158,8 @@ def test_kv_flag_is_declared_for_the_architectures_that_take_it():
 def test_context_and_pack_follow_the_docs():
     readme = readme_rows()
     for m in MODELS:
+        if m["guide"] not in readme:
+            continue  # basalt-avx: the fork's README.md carries no model table; index.md is checked below
         context, pack = readme[m["guide"]]
         size = re.match(r"(\d+)([KM])\b", context)
         if size:  # README states the length as 262K or 1M; a model whose pack states its own length has no number

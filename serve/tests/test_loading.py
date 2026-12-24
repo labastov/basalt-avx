@@ -380,7 +380,7 @@ class HealthWhileLoading(unittest.TestCase):
         self.assertEqual(body["percent"], 42)
         self.assertTrue(body["loading"])
         self.assertFalse(body["loaded"])
-        self.assertEqual(body["service"], "basalt")
+        self.assertEqual(body["service"], "basalt-avx")  # basalt-avx: the fork names its service
         self.assertTrue(headers.get(self.HEADER))
         self.assertIn("api_key", body)                        # the page's first fetch reads this field; the body keeps it
         api_code, api_headers, api_body = self.health("/api/health")

@@ -265,10 +265,9 @@ class Router(RouterStatus):
             for svc in [*self.services, *self.adapted]:
                 if name in svc.served_names():
                     return svc
-            # No any-name fallback here: upstream 0.10.0 serves an unknown name on the generation routes from
-            # handler.py's single-model branch (#456), and the management routes (/props, /v1/load, sleep controls)
-            # keep the caller's 404 for a name that routes nowhere — test_model_name.py, test_lifecycle.py and
-            # test_sleep_control.py pin both halves.
+            # No any-name fallback here: the generation routes serve an unknown name from handler.py's
+            # single-model branch (#456); management routes keep the 404 (test_model_name.py, test_lifecycle.py
+            # and test_sleep_control.py pin both halves).
         return None
 
     def shown(self):
