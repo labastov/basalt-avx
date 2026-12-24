@@ -20,7 +20,7 @@ include(cmake/target_arch.cmake)
 # The version reaches the sources that print it as a header (on the include path of the targets that hold them), not
 # as a definition on every compile command: a new version recompiles those sources alone.
 file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/basalt_version.h
-     CONTENT "#define BASALT_VERSION \"@PROJECT_VERSION@\"\n" @ONLY)
+     CONTENT "#define BASALT_VERSION \"@PROJECT_VERSION@-avx\"\n" @ONLY)  # basalt-avx: the fork marks its builds
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

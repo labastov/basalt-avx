@@ -504,13 +504,13 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
                                  may_edit(self.client_address, self.headers, shared.api_key, shared.host_names))
             elif path in ("/health", "/api/health"):
                 if router.registering and not router.services:
-                    return self._json(503, {"status": "starting", "service": "basalt", "api_key": bool(shared.api_key),
+                    return self._json(503, {"status": "starting", "service": "basalt-avx", "api_key": bool(shared.api_key),
                                             "startup": router.registry.status()}, {"Retry-After": str(RETRY_AFTER_S)})
                 shown = router.shown()
                 load = shown.load_progress()
                 body = {"status": "ok", "max_context": shown.engine.max_context, "model": shown.model,
                         "images": shown.vision is not None, "api_key": bool(shared.api_key),
-                        "loaded": shown.loaded(), "loading": shown.loading, "service": "basalt",
+                        "loaded": shown.loaded(), "loading": shown.loading, "service": "basalt-avx",
                         "percent": load.get("percent") if load else None, "swap": router.swap_status(),
                         **router.extra_fields()}
                 if shown.loading and getattr(shared, "health_loading_503", False):
@@ -567,7 +567,7 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
                     self._json(200, router.slot_rows(router.shown()))
             elif path == "/v1/status":
                 if self._authorized():
-                    status = router.shown().v1_status() if router.services else {"service": "basalt"}
+                    status = router.shown().v1_status() if router.services else {"service": "basalt-avx"}
                     startup = {"startup": router.registry.status()} if router.registry is not None else {}
                     build = router.build()
                     self._json(200, {**status, "engine": build["version"] if build else None, "models": router.models(), "swap": router.swap_status(), **startup,
