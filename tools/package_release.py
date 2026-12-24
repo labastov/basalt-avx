@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Packs a built tree into the release archive: basalt-<tag>-<platform>.tar.gz (linux-*) or .zip (windows-*).
+"""Packs a built tree into the release archive: basalt-avx-<tag>-<platform>.tar.gz (linux) or .zip (windows).
 
 Run from a tree that has been built (the executables are in bin/). The archive holds one top-level directory with the
 executables, the server and the Python files it imports, the expert profiles, draft vocabularies and bench fixtures,
@@ -57,8 +57,7 @@ def members(root: Path, windows: bool) -> list[tuple[Path, str, bool]]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--tag", required=True, help="the release tag, v<major>.<minor>.<patch>")
-    ap.add_argument("--platform", required=True,
-                    choices=("linux-x64", "linux-arm64", "windows-x64", "windows-arm64"))
+    ap.add_argument("--platform", required=True, choices=("linux-x64", "windows-x64"))
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1], help="the built tree")
     ap.add_argument("--out", type=Path, default=Path("dist"))
     a = ap.parse_args()
@@ -69,7 +68,7 @@ def main() -> int:
     if not version or a.tag[1:].split("-")[0] != version.group(1):
         sys.exit(f"package_release: tag {a.tag} does not match the CMakeLists version {version and version.group(1)}")
     windows = a.platform.startswith("windows")
-    top = f"basalt-{a.tag}-{a.platform}"
+    top = f"basalt-avx-{a.tag}-{a.platform}"   # basalt-avx: the fork marks its release archives
     a.out.mkdir(parents=True, exist_ok=True)
     path = a.out / (top + (".zip" if windows else ".tar.gz"))
     files = members(a.root.resolve(), windows)

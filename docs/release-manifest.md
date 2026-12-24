@@ -36,11 +36,13 @@ published unsigned; any other ref skips signing and attaches no manifest.
 Verify with the public key:
 
 ```
-minisign -Vm release.json -P RWRhA2IaIZdjqpYwsI09d0kn79OedZqql6BE0BIpxuM49IRvLdET+a65
+minisign -Vm release.json -P RWTa2EvPq15TRUlw7xiab+S4+88lLd2ETSFqdl1InaUiz0K8+RvZDLK2
 ```
 
 The public key is pinned here and in the programs that verify:
 
-    RWRhA2IaIZdjqpYwsI09d0kn79OedZqql6BE0BIpxuM49IRvLdET+a65
+    RWTa2EvPq15TRUlw7xiab+S4+88lLd2ETSFqdl1InaUiz0K8+RvZDLK2
 
-A key is replaced by a new release of the programs that pin it; an old release stays verifiable with the key it was signed with.
+This is the basalt-avx fork's own key (generated 2026-12-24); it is not the upstream project's key and does not verify
+upstream's signatures. A key is replaced by a new release of the programs that pin it; an old release stays verifiable
+with the key it was signed with.

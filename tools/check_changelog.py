@@ -5,7 +5,7 @@ same summary.
     python3 tools/check_changelog.py                                        # every entry in scope, and its index row
     python3 tools/check_changelog.py --release TAG [--dir D]                # one release's entry and row
     python3 tools/check_changelog.py --release TAG --history --repo O/N [--dir D]  # and its history (release.yml)
-    python3 tools/check_changelog.py --summary vX.Y.Z --repo O/N [--dir D]  # its summary (release-discord.yml)
+    python3 tools/check_changelog.py --summary vX.Y.Z --repo O/N [--dir D]  # its summary
     python3 tools/check_changelog.py --body vX.Y.Z --repo O/N [--dir D]     # its GitHub Release body
 
 An entry docs/changelog/X.Y.Z.md has these parts, in this order:

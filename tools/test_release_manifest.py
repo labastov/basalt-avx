@@ -42,10 +42,10 @@ def test_container_image_ships_every_release_tree():
 def folder(tmp_path):
     a, meta = tmp_path / "a", tmp_path / "meta"
     a.mkdir(); meta.mkdir()
-    (a / "basalt-v1.2.3-linux-x64.tar.gz").write_bytes(b"abc")
-    (a / "basalt-v1.2.3-windows-arm64.zip").write_bytes(b"")
+    (a / "basalt-avx-v1.2.3-linux-x64.tar.gz").write_bytes(b"abc")
+    (a / "basalt-avx-v1.2.3-windows-x64.zip").write_bytes(b"")
     (meta / "linux-x64.json").write_text('{"cuda_version": "13.0.2"}')
-    (meta / "windows-arm64.json").write_text('{"cuda_version": "13.5.0"}')
+    (meta / "windows-x64.json").write_text('{"cuda_version": "13.5.0"}')
     return a, meta
 
 
@@ -54,7 +54,7 @@ def test_manifest_lists_every_asset_with_size_hash_and_toolkit(tmp_path):
     m = rm.manifest("v1.2.3", SHA, a, meta, 580)
     assert m["version"] == "1.2.3" and m["tag"] == "v1.2.3" and m["commit"] == SHA and m["min_driver"] == 580
     linux, win = m["assets"]
-    assert linux["name"] == "basalt-v1.2.3-linux-x64.tar.gz" and linux["size"] == 3
+    assert linux["name"] == "basalt-avx-v1.2.3-linux-x64.tar.gz" and linux["size"] == 3
     assert linux["sha256"] == hashlib.sha256(b"abc").hexdigest() and linux["cuda_version"] == "13.0.2"
     assert win["sha256"] == hashlib.sha256(b"").hexdigest() and win["cuda_version"] == "13.5.0"
     json.dumps(m)
@@ -69,10 +69,10 @@ def test_bad_tag_or_commit(tmp_path, tag, commit):
 
 def test_stray_file_missing_sidecar_and_empty_folder(tmp_path):
     a, meta = folder(tmp_path)
-    (meta / "windows-arm64.json").unlink()
+    (meta / "windows-x64.json").unlink()
     with pytest.raises(ValueError, match="no.*toolkit"):
         rm.manifest("v1.2.3", SHA, a, meta, 580)
-    (meta / "windows-arm64.json").write_text('{"cuda_version": "13.5.0"}')
+    (meta / "windows-x64.json").write_text('{"cuda_version": "13.5.0"}')
     (a / "notes.txt").write_text("x")
     with pytest.raises(ValueError, match="not a release archive"):
         rm.manifest("v1.2.3", SHA, a, meta, 580)

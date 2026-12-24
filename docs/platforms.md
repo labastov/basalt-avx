@@ -20,16 +20,14 @@ environment and installs a Python 3.12-3.14 where there is none.
 
 ## Release archives
 
-Each release carries `basalt-vX.Y.Z-linux-x64.tar.gz`, `basalt-vX.Y.Z-linux-arm64.tar.gz` (the DGX Spark's, built for 12.1),
-`basalt-vX.Y.Z-windows-x64.zip` and `basalt-vX.Y.Z-windows-arm64.zip` (the RTX Spark's, likewise built for 12.1):
+Each release of this fork carries `basalt-avx-vX.Y.Z-linux-x64.tar.gz` and `basalt-avx-vX.Y.Z-windows-x64.zip`
+(the Arm archives are not built here):
 `bin/` (`basalt`, `basalt-bench`, `basalt-device`, `basalt-vision`), `serve/`, `tools/` (what the server imports), `data/`,
 `docs/`, `pyproject.toml` and `uv.lock`, and the licences.
 They hold no CUDA libraries and no Python environment. Needs:
 
-- An NVIDIA driver of the R580 branch or newer. The x64 and Linux Arm64 archives are built with CUDA 13.0.2, whose Linux minimum is
-  580.95.05; NVIDIA publishes no Windows minimum since 13.0, so use a current driver there. The `windows-arm64` archive is built
-  with CUDA 13.5.0 and needs a Windows-on-Arm driver of the R616 branch or newer (616.41 is what CUDA 13.4 names), the first with
-  CUDA support for RTX Spark devices.
+- An NVIDIA driver of the R580 branch or newer. The x64 archives are built with CUDA 13.0.2, whose Linux minimum is
+  580.95.05; NVIDIA publishes no Windows minimum since 13.0, so use a current driver there.
   On Linux, 615 builds before 615.71.09 make every reply loop endlessly: if output loops or looks garbled,
   update the driver before anything else.
 - cuBLAS 13 (`libcublas.so.13` and `libcublasLt.so.13`; `cublas64_13.dll` and `cublasLt64_13.dll` on Windows), where the
@@ -55,7 +53,7 @@ They hold no CUDA libraries and no Python environment. Needs:
   installs a Python 3.12-3.14 when the machine has none:
 
 ```sh
-cd basalt-vX.Y.Z-linux-x64                   # tar xzf the archive first; on Windows unzip it
+cd basalt-avx-vX.Y.Z-linux-x64                # tar xzf the archive first; on Windows unzip it
 uv sync
 bin/basalt doctor                            # the driver, the GPU, cuBLAS, FFmpeg and the Python packages, one line per problem
 ```
