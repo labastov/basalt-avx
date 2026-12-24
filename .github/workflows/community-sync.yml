@@ -34,4 +34,10 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: python3 tools/community_sync.py docs/community
+        # basalt-avx: the fork has no R2 bucket of its own; skip quietly instead of failing the run
+        run: |
+          if [ -n "$R2_ACCESS_KEY_ID" ] && [ -n "$R2_SECRET_ACCESS_KEY" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            python3 tools/community_sync.py docs/community
+          else
+            echo "R2 credentials not set on this repository — snapshot skipped (fork)."
+          fi
