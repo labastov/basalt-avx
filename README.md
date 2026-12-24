@@ -2,7 +2,7 @@
 
 **English** | [Русский](README-ru.md)
 
-**Synced with upstream:** [basalt v0.9.0](https://github.com/jesdga95/basalt/releases/tag/v0.9.0) (commit `e013a79b3`, 2026-12-18).
+**Synced with upstream:** [basalt v0.11.0](https://github.com/jesdga95/basalt/releases/tag/v0.11.0) (merge `07260e61c`, 2026-12-23; the previous sync was v0.10.0, `e7c768d65`).
 
 A fork of [basalt](https://github.com/jesdga95/basalt) that runs on x86-64 CPUs **without AVX2** — Xeon Sandy Bridge — Ivy Bridge and virtual machines whose hypervisor masks AVX2/FMA. The original refuses to start on such CPUs ("does not support AVX2 with FMA and F16C"): the basalt release keeps only its AVX2/AVX-512 dots. This fork makes those CPUs work. The instruction-set floor in this fork is **AVX** (2011 and newer), such as:
 - Intel Sandy Bridge and newer (2nd-generation Core, Xeon E5 v1, E5-2680 v2 Ivy Bridge-EP),
@@ -32,7 +32,7 @@ Every command, from clone to the first answer. The model pack and the settings f
 
 ```sh
 git clone https://github.com/labastov/basalt-avx && cd basalt-avx
-git checkout v0.9.0                     # the tag synced with upstream; main tracks the latest sync
+git checkout v0.11.0                    # the tag synced with upstream; main tracks the latest sync
 ```
 
 Build — every model, the binary at `bin/basalt`, and the server's `.venv` (uv is fetched when missing):
@@ -137,6 +137,39 @@ Findings:
   write and gain 1.5–8× on reads; the price is generation at 300–700K of context.
 
 Full distributions and details — in `benchmark.md` (Part 3).
+
+### basalt v0.11.0 (2026-12-24): the engine crash (GPU Xid 31) and recommendations — NOT VERIFIED
+
+After the update to v0.11.0, three engine crashes happened in one day (24.12, at 11:49, 12:34, 14:46)
+with the same picture:
+
+- a GPU fault, **NVRM Xid 31 (MMU Fault)** — the engine kernel touched video memory it may not —
+  on the main card (RTX 5070 Ti, bus 42:00);
+- all three during a prompt read at the moment experts were copied or routed
+  (`expert copy event` / `waiting for expert routing failed`); the first right after a request
+  carrying eight images;
+- the engine process exited with code 1, the server process restarted it automatically and reloaded
+  the model (~7 minutes): to clients it looked like a crash or an unload;
+- v0.10.0 shows no such entries in the logs, and no exact match exists in the upstream tracker —
+  this looks like a new v0.11.0 fault.
+
+Background: less than a gigabyte of video memory was free on either card (the main one ~0.2–0.6 GiB
+depending on load; the engine's own reserve at the time — `vram-reserve-mib: 64`).
+
+**Prevention recommendations — not verified** (no proof they help; they are considerations):
+
+1. Raise `vram-reserve-mib` so expert copies do not run at the very edge of memory
+   (tried 64 → 128; up to 512 if it repeats). The price: the main card's expert cache shrinks a
+   little. The key is read at start — an edit in the web console needs a service restart.
+2. If the crashes continue, roll back to v0.10.0 (the backups are in place: `bin/basalt.v0.10.0.bak`
+   and the `backup-v0.10.0/` directory, with instructions in `ОТКАТ-v0.11.0.md` of the working
+   installation).
+3. Report upstream with the diagnostics: Xid 31, the event sequence, the configuration
+   (two cards in peer mode, kv=nvfp4, vision, `vram-reserve-mib`).
+
+How to check after an incident: `sudo dmesg | grep Xid` (the hardware side), `grep 'the engine exited'
+logs/basalt.log` (the fact and time of the engine restart), the "Conversation cache" panel and the
+`/metrics` endpoint (cache states).
 
 ### basalt v0.10.0 (2026-12-20): the long-context series, two cards
 
