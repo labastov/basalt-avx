@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -14,6 +16,29 @@
 #include <vector>
 
 namespace basalt::program::serve {
+
+/// Number of text tokens after one complete picture that may join its read. A checkpoint can land exactly at
+/// the start of the next picture, or past all its rows. A cut inside either the text or the next picture declines.
+inline int image_gap_tokens(int64_t first_end, int64_t next, int rows, int64_t to) {
+    if (first_end < 0 || next <= first_end || rows <= 0 || next > to || (next < to && rows > to - next)) return 0;
+    const int64_t gap = next - first_end;
+    return gap <= std::numeric_limits<int>::max() ? (int) gap : 0;
+}
+
+/// Start of the native prompt span that reaches `before`, after every checkpoint the server already planned. A
+/// partial/yieldable read or one whose media blocks are capped into groups has no stable whole-span partition here.
+inline std::optional<int64_t> fixed_prefix_span_start(int64_t at, int64_t before,
+                                                      const std::vector<int64_t>& stops, size_t media_blocks,
+                                                      bool partial, bool yieldable) {
+    if (at < 0 || before <= at || media_blocks == 0 || media_blocks > 64 || partial || yieldable)
+        return std::nullopt;
+    int64_t from = at;
+    for (const int64_t stop : stops) {
+        if (stop == before) return std::nullopt;
+        if (stop > from && stop < before) from = stop;
+    }
+    return from;
+}
 
 /// Defer both parts only when another request can share the windows and the first stop of a fresh
 /// prompt is its turn checkpoint. A root, a media checkpoint or a restored prefix stays on the admission path.
@@ -356,7 +381,8 @@ void mark_turn_anchor(std::vector<Checkpoint>& checks, int64_t to) {
 /// admission waits for its copy.
 template <class Checkpoint, class IdsEqual>
 void select_slot_checkpoints(std::vector<Checkpoint>& checks, const std::vector<int32_t>& live, IdsEqual ids_equal,
-                             std::vector<Checkpoint>& out, int64_t media_a = -1, int64_t media_b = -1) {
+                             std::vector<Checkpoint>& out, int64_t media_a = -1, int64_t media_b = -1,
+                             size_t slot_limit = basalt::program::conv_cache::kSlotCheckpoints) {
     std::vector<size_t> on, strides;   // the checkpoints on live's path, the strides apart
     for (size_t i = 0; i < checks.size(); ++i) {
         const Checkpoint& c = checks[i];
@@ -369,7 +395,7 @@ void select_slot_checkpoints(std::vector<Checkpoint>& checks, const std::vector<
     std::stable_sort(strides.begin(), strides.end(), shorter);
     // the root and the longest ones; with an anchor past the root, one more
     const bool anchored = !on.empty() && std::any_of(on.begin() + 1, on.end(), [&](size_t i) { return checks[i].anchor; });
-    const size_t most = basalt::program::conv_cache::kSlotCheckpoints + (anchored ? 1 : 0);
+    const size_t most = std::max<size_t>(slot_limit, 1) + (anchored ? 1 : 0);
     std::vector<size_t> keep;
     if (!on.empty()) {
         keep.push_back(on.front());
