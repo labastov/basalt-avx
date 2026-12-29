@@ -25,7 +25,7 @@
 #include "basalt/kernels/cpu/expert_layout.hpp"
 #include "basalt/kernels/cpu/iq_avx2.hpp"
 #include "basalt/kernels/cpu/q8k_avx1.hpp"
-#include "basalt/platform/clock.hpp"   # basalt-avx: the clocks without <format> and <locale> (tools/check_heavy_headers.py)
+#include "basalt/platform/clock.hpp"   // basalt-avx: the clocks without <format> and <locale> (tools/check_heavy_headers.py)
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
