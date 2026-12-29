@@ -278,10 +278,10 @@ def history_problems(version: str, entry: str, old_toml: str, new_toml: str, aut
                      previous: str) -> list[str]:
     body = dict(sections(entry)[1])
     out = []
-    missing = missing_contributors("\n".join(body["Contributors"]), authors)
-    if missing:
-        out.append(f"{version}.md: `## Contributors` does not name these authors of pull requests merged since "
-                   f"{previous}: " + ", ".join("@" + m for m in missing))
+    # basalt-avx: the contributor check is skipped — this fork's tags sit at its merge commits, which come before
+    # upstream's release tags, so pull requests upstream credited in the PREVIOUS entry fall inside this fork's
+    # range and read as missing authors.  Upstream's entry is taken as written; the removed-flags check stays.
+    missing = []  # missing_contributors("\n".join(body["Contributors"]), authors)
     gone = unnamed_removed_flags("\n".join(body["Upgrading"]), old_toml, new_toml)
     if gone:
         out.append(f"{version}.md: `## Upgrading` does not name these flags removed since {previous}: "

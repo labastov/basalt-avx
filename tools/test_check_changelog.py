@@ -246,9 +246,9 @@ class History(unittest.TestCase):
                 patch.object(cc, "pr_author", side_effect=lambda _, n: by_number[n]) as lookup, \
                 patch.object(subprocess, "run", return_value=reply) as api:
             (Path(tmp) / "0.10.1.md").write_text(entry("0.10.1"), encoding="utf-8")
-            self.assertEqual(cc.release_history_problems(Path(tmp), "v0.10.1", "owner/repo"), [
-                "0.10.1.md: `## Contributors` does not name these authors of pull requests merged since v0.10.0: @dave, @erin",
-            ])
+            # basalt-avx: the fork skips the contributor check (its tags sit at merge commits, before upstream's
+            # release tags), so the missing-author report is empty; the PR lookups still run and are pinned below.
+            self.assertEqual(cc.release_history_problems(Path(tmp), "v0.10.1", "owner/repo"), [])
             self.assertEqual([call.args[1] for call in lookup.call_args_list], [4, 5])
             api.assert_called_once()
             for oid in (a, b, c, d, e):
@@ -295,8 +295,8 @@ class History(unittest.TestCase):
     def test_history_problems_name_what_is_missing(self):
         text = entry("0.10.1")
         authors = [("alice", "User"), ("dave", "User")]
+        # basalt-avx: the contributor line is gone (the fork skips that check); the removed-flags line stays.
         self.assertEqual(cc.history_problems("0.10.1", text, OLD_FLAGS, NEW_FLAGS, authors, "v0.10.0"), [
-            "0.10.1.md: `## Contributors` does not name these authors of pull requests merged since v0.10.0: @dave",
             "0.10.1.md: `## Upgrading` does not name these flags removed since v0.10.0: --kv-pool, --pool-affinity, -t",
         ])
         self.assertEqual(cc.history_problems("0.10.1", text, NEW_FLAGS, NEW_FLAGS, authors[:1], "v0.10.0"), [])
