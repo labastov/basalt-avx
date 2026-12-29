@@ -2,7 +2,7 @@
 
 **English** | [Русский](README-ru.md)
 
-**Synced with upstream:** [basalt v0.11.0](https://github.com/jesdga95/basalt/releases/tag/v0.11.0) (merge `dbaa8acbba`, 2026-12-24; the previous ones were `07260e61c` of 23.12 and v0.10.0, `e7c768d65`).
+**Synced with upstream:** [basalt v0.12.0](https://github.com/jesdga95/basalt/releases/tag/v0.12.0) (merge `9919904d3`, 2026-12-29; the previous ones were v0.11.0, `dbaa8acbba` of 24.12, `07260e61c` of 23.12 and v0.10.0, `e7c768d65`).
 
 A fork of [basalt](https://github.com/jesdga95/basalt) that runs on x86-64 CPUs **without AVX2** — Xeon Sandy Bridge — Ivy Bridge and virtual machines whose hypervisor masks AVX2/FMA. The original refuses to start on such CPUs ("does not support AVX2 with FMA and F16C"): the basalt release keeps only its AVX2/AVX-512 dots. This fork makes those CPUs work. The instruction-set floor in this fork is **AVX** (2011 and newer), such as:
 - Intel Sandy Bridge and newer (2nd-generation Core, Xeon E5 v1, E5-2680 v2 Ivy Bridge-EP),
