@@ -188,16 +188,28 @@ ExpertPool::ExpertPool(int n_workers, int low_workers, PoolAffinity affinity)
             basalt::log::warn("basalt", "expert pool: this OS places no worker within a core set, running on every core");
         }
     }
-    // basalt-avx: BASALT_POOL_NOPIN=1 leaves the pinning step out (profiling, or a container that re-places
-    // its threads); the planner itself is upstream's, L3-group and SMT aware.
-    if (std::getenv("BASALT_POOL_NOPIN") == nullptr && !topo_.is_hybrid && n_ > 1) {
-        std::vector<int> allowed = topo_.worker_cores;
-        if (topo_.host_core >= 0) allowed.push_back(topo_.host_core);
-        const int hcpu = basalt::platform::current_cpu();
-        const auto plan = plan_l3_smt_worker_groups(n_, low_workers, hcpu >= 0 ? hcpu : topo_.host_core,
-                                                    basalt::platform::cpu_l3_groups(/*respect_affinity=*/true), allowed);
-        for (size_t i = 0; i < plan.size() && i < threads_.size(); ++i)
-            (void) basalt::platform::pin_thread_to_cpus(threads_[i], plan[i]);
+    // One worker per physical core, PINNED (basalt-avx; kept from the fork: upstream's L3-group planner pins
+    // each worker to a whole cache group instead of one processor, which on this host is 20 CPUs per worker,
+    // and it returns nothing at all on single-group machines).  The count above promises the OS one worker per
+    // physical core, and only affinity makes it so: unpinned, the scheduler is free to put two workers on one
+    // core's SMT siblings while another core idles.  Worker i takes worker_cores[i] - one logical processor per
+    // physical core, the first sibling of each pair; the first core stays out of the list (host_core) for the
+    // host's spin.  More workers than cores: the extra ones float.  A failed pin only costs locality, and
+    // BASALT_POOL_NOPIN=1 leaves the whole step out (profiling, or a container that re-places its threads).
+    if (std::getenv("BASALT_POOL_NOPIN") == nullptr && !topo_.worker_cores.empty()) {
+        int pinned = 0;
+        for (int i = 0; i < n_ && i < (int) topo_.worker_cores.size(); ++i) {
+            const std::vector<int> one{topo_.worker_cores[(size_t) i]};
+            if (basalt::platform::pin_thread_to_cpus(threads_[(size_t) i], one)) ++pinned;
+        }
+        if (pinned < n_)
+            basalt::log::warn("basalt", "expert pool: %d of %d workers pinned to physical cores; the rest float "
+                                 "(the OS places them)",
+                         pinned, n_);
+        else
+            basalt::log::info("basalt", "expert pool: %d workers pinned one per %s, core %d left to the host",
+                         n_, affinity_ == PoolAffinity::Smt ? "logical processor (SMT)" : "physical core",
+                         topo_.host_core);
     }
     if (low_workers >= 1 && low_workers < n_) {
         tune_low_ = low_workers;
